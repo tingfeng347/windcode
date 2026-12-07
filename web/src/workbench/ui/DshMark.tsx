@@ -1,13 +1,38 @@
-import { WindcodeLogo } from '@/components/common/WindcodeLogo'
-
-/** Compact Windcode brand vector path preserved for CSS mask tokens. */
+/** Compact monochrome Windcode mark matching VS Code Activity Bar codicons. */
 export const DSH_MARK_VIEWBOX = '0 0 24 24'
-export const DSH_MARK_PATH = 'M3 5L8 19L12 10L16 19L21 5'
+export const DSH_MARK_PATH = 'M4 7.5L7.8 17.2L12 9.8L16.2 17.2L20 7.5'
 
 export function DshMark({ size = 18 }: { size?: number }) {
   return (
-    <span className="dvw-dsh-mark inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
-      <WindcodeLogo className="h-full w-full" />
-    </span>
+    <svg
+      className="dvw-dsh-mark"
+      width={size}
+      height={size}
+      viewBox={DSH_MARK_VIEWBOX}
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M4.5 5H9.5"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        opacity="0.55"
+      />
+      <path
+        d="M14.5 19H19.5"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        opacity="0.55"
+      />
+      <path
+        d={DSH_MARK_PATH}
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   )
 }

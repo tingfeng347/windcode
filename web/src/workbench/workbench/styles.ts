@@ -6,8 +6,8 @@ import { WORKBENCH_MARK_SVG } from '../ui/WorkbenchMark.ts'
 /** The plugin's own brand mark, inlined so the empty editor state needs no extra asset request. */
 const WORKBENCH_MARK = `url("data:image/svg+xml,${encodeURIComponent(WORKBENCH_MARK_SVG)}")`
 
-/** The bundled DSH whale as a CSS mask, used by the DSH tab marker. */
-const DSH_MARK_MASK = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${DSH_MARK_VIEWBOX}"><path d="${DSH_MARK_PATH}" fill="#000"/></svg>`)}")`
+/** The bundled Windcode mark as a CSS mask, used by the DSH tab marker. */
+const DSH_MARK_MASK = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${DSH_MARK_VIEWBOX}"><path d="${DSH_MARK_PATH}" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`)}")`
 
 const CSS = String.raw`
 @font-face{font-family:codicon;font-display:block;src:url('/dsh-vscode/codicons/codicon.ttf') format('truetype')}
