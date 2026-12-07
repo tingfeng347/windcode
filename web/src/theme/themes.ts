@@ -86,13 +86,38 @@ export function isDarkTheme(id: ThemeId): boolean {
   return id === 'ink' || id === 'midnight' || id === 'graphite'
 }
 
+function detectPlatform(): string {
+  if (typeof window !== 'undefined' && window.desktopHost?.platform) {
+    if (window.desktopHost.platform === 'darwin') return 'darwin'
+    if (window.desktopHost.platform === 'win32') return 'win32'
+    if (window.desktopHost.platform === 'linux') return 'linux'
+  }
+  if (typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent)) {
+    return 'darwin'
+  }
+  return 'web'
+}
+
 export function applyThemeToDocument(pref: ThemePreference): ThemeId {
   const resolved = resolveThemeId(pref)
+  const dark = isDarkTheme(resolved)
   if (typeof document !== 'undefined') {
     const root = document.documentElement
     root.dataset.theme = resolved
-    root.dataset.appearance = isDarkTheme(resolved) ? 'dark' : 'light'
-    root.style.colorScheme = isDarkTheme(resolved) ? 'dark' : 'light'
+    root.dataset.appearance = dark ? 'dark' : 'light'
+    root.dataset.platform = detectPlatform()
+    root.style.colorScheme = dark ? 'dark' : 'light'
+    if (document.body) {
+      if (dark) {
+        document.body.setAttribute('data-ds-dark-theme', '')
+      } else {
+        document.body.removeAttribute('data-ds-dark-theme')
+      }
+      document.body.setAttribute(
+        'data-dvw-palette',
+        resolved === 'eyecare' ? 'eyecare' : dark ? 'dark' : 'light',
+      )
+    }
   }
   return resolved
 }
