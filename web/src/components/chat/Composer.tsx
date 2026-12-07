@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUp,
   AtSign,
+  Check,
   ChevronDown,
   CircleStop,
   CornerDownRight,
-  Cpu,
+  Database,
   FileText,
+  Gauge,
   ListPlus,
   Plus,
   Shield,
@@ -23,6 +25,7 @@ import type {
   SlashCommand,
   TraceSummary,
 } from '@/types'
+import './composer.css'
 
 const PERMISSION_META: Record<PermissionMode, { label: string; hint: string }> = {
   default: { label: '标准模式', hint: '修改文件与危险命令需确认' },
@@ -123,6 +126,9 @@ function computeTelemetry(
   }
 }
 
+const RING_RADIUS = 5
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
 export function Composer({
   workspaceId,
   prompt,
@@ -144,6 +150,7 @@ export function Composer({
   onSend,
   onCancelRun,
 }: ComposerProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [plusOpen, setPlusOpen] = useState(false)
   const [modelOpen, setModelOpen] = useState(false)
@@ -159,10 +166,33 @@ export function Composer({
   )
 
   useEffect(() => {
+    if (!plusOpen && !modelOpen && !permOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Node && rootRef.current?.contains(e.target)) return
+      setPlusOpen(false)
+      setModelOpen(false)
+      setPermOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPlusOpen(false)
+        setModelOpen(false)
+        setPermOpen(false)
+      }
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [plusOpen, modelOpen, permOpen])
+
+  useEffect(() => {
     const el = textareaRef.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${Math.min(180, Math.max(40, el.scrollHeight))}px`
+    el.style.height = `${Math.min(180, Math.max(36, el.scrollHeight))}px`
   }, [prompt])
 
   useEffect(() => {
@@ -242,14 +272,14 @@ export function Composer({
   }
 
   const currentProvider = providers.find(p => p.alias === model)
+  const ringOffset = RING_CIRCUMFERENCE * (1 - telemetry.contextPct / 100)
 
   return (
-    <footer className="shrink-0 px-4 pt-1.5 pb-3 sm:px-8">
-      <div className="relative mx-auto max-w-3xl">
+    <footer className="dsh-composer-root">
+      <div ref={rootRef} className="dsh-composer-inner">
         {suggestionsCount > 0 && (
           <div
-            className="absolute right-0 bottom-full left-0 mb-2 max-h-60 overflow-y-auto rounded-2xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-layer-3)] p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.16)]"
-            style={{ zIndex: 'var(--z-popover)' }}
+            className="dsh-composer-popover right-0 left-0 max-h-60 overflow-y-auto"
             role="listbox"
           >
             {trigger.kind === 'command' &&
@@ -258,10 +288,8 @@ export function Composer({
                   key={cmd.name}
                   type="button"
                   onClick={() => applySuggestion(idx)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-left text-xs ${
-                    idx === activeIdx
-                      ? 'bg-[var(--accent-soft)] text-[var(--dsw-alias-link)]'
-                      : 'text-[var(--dsw-alias-label-primary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)]'
+                  className={`dsh-composer-menu-item ${
+                    idx === activeIdx ? 'is-selected' : ''
                   }`}
                 >
                   <code className="font-mono font-medium">/{cmd.name}</code>
@@ -277,10 +305,8 @@ export function Composer({
                   key={file.path}
                   type="button"
                   onClick={() => applySuggestion(idx)}
-                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-left text-xs ${
-                    idx === activeIdx
-                      ? 'bg-[var(--accent-soft)] text-[var(--dsw-alias-link)]'
-                      : 'text-[var(--dsw-alias-label-primary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)]'
+                  className={`dsh-composer-menu-item justify-start ${
+                    idx === activeIdx ? 'is-selected' : ''
                   }`}
                 >
                   <FileText size={13} className="shrink-0 opacity-70" />
@@ -294,10 +320,8 @@ export function Composer({
                   key={skill.capability_id}
                   type="button"
                   onClick={() => applySuggestion(idx)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-left text-xs ${
-                    idx === activeIdx
-                      ? 'bg-[var(--accent-soft)] text-[var(--dsw-alias-link)]'
-                      : 'text-[var(--dsw-alias-label-primary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)]'
+                  className={`dsh-composer-menu-item ${
+                    idx === activeIdx ? 'is-selected' : ''
                   }`}
                 >
                   <span className="inline-flex items-center gap-1.5 font-mono font-medium">
@@ -311,10 +335,7 @@ export function Composer({
           </div>
         )}
 
-        <div
-          data-composer-card=""
-          className="rounded-2xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-specific-input-major)] px-3.5 pt-2.5 pb-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.06)] transition-colors focus-within:border-[var(--dsw-alias-border-selected)]"
-        >
+        <div data-composer-card="" className="dsh-composer-card">
           <textarea
             ref={textareaRef}
             data-composer-input=""
@@ -354,11 +375,11 @@ export function Composer({
             }
             disabled={!modelReady}
             rows={1}
-            className="w-full resize-none bg-transparent px-1 py-1 text-[14px] leading-6 text-[var(--dsw-alias-label-primary)] placeholder:text-[var(--dsw-alias-label-tertiary)] outline-none disabled:opacity-50"
+            className="dsh-composer-textarea"
           />
 
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="dsh-composer-row">
+            <div className="dsh-composer-left">
               {/* + reference / command inserter */}
               <div className="relative">
                 <button
@@ -369,21 +390,21 @@ export function Composer({
                     setPermOpen(false)
                   }}
                   aria-label="插入引用或指令"
+                  aria-expanded={plusOpen}
                   title="引用文件、指令或 Skill"
-                  className="grid h-7 w-7 place-items-center rounded-full border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-module-platform)] text-[var(--dsw-alias-label-secondary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)] hover:text-[var(--dsw-alias-label-primary)]"
+                  className="dsh-composer-add"
                 >
-                  <Plus size={14} />
+                  <Plus size={16} />
                 </button>
                 {plusOpen && (
-                  <div
-                    className="dvw-set-menu"
-                    style={{ left: 0, bottom: '100%', position: 'absolute', marginBottom: 8, minWidth: 184, zIndex: 70 }}
-                  >
-                    <button type="button" onClick={() => insertToken('@')}>
-                      <span className="inline-flex items-center gap-2 text-[13px]">
-                        <AtSign size={13} />
-                        <span>引用工作区文件</span>
-                      </span>
+                  <div className="dsh-composer-popover left-0 w-48" role="menu">
+                    <button
+                      type="button"
+                      onClick={() => insertToken('@')}
+                      className="dsh-composer-menu-item justify-start"
+                    >
+                      <AtSign size={13} className="shrink-0 text-[var(--dsw-alias-label-secondary)]" />
+                      <span>引用工作区文件</span>
                     </button>
                     <button
                       type="button"
@@ -392,24 +413,25 @@ export function Composer({
                         setPlusOpen(false)
                         textareaRef.current?.focus()
                       }}
+                      className="dsh-composer-menu-item justify-start"
                     >
-                      <span className="inline-flex items-center gap-2 text-[13px]">
-                        <Slash size={13} />
-                        <span>调用斜杠命令</span>
-                      </span>
+                      <Slash size={13} className="shrink-0 text-[var(--dsw-alias-label-secondary)]" />
+                      <span>调用斜杠命令</span>
                     </button>
-                    <button type="button" onClick={() => insertToken('$')}>
-                      <span className="inline-flex items-center gap-2 text-[13px]">
-                        <Sparkles size={13} />
-                        <span>调用已安装 Skill</span>
-                      </span>
+                    <button
+                      type="button"
+                      onClick={() => insertToken('$')}
+                      className="dsh-composer-menu-item justify-start"
+                    >
+                      <Sparkles size={13} className="shrink-0 text-[var(--dsw-alias-label-secondary)]" />
+                      <span>调用已安装 Skill</span>
                     </button>
                   </div>
                 )}
               </div>
 
-              {/* Permission picker */}
-              <div className="relative">
+              {/* Permission picker (DSH borderless chip) */}
+              <div className="relative min-w-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -417,17 +439,18 @@ export function Composer({
                     setModelOpen(false)
                     setPlusOpen(false)
                   }}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-module-platform)] px-2.5 text-[12px] text-[var(--dsw-alias-label-primary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)]"
+                  aria-expanded={permOpen}
+                  title={PERMISSION_META[permission].label}
+                  className={`dsh-composer-chip ${permOpen ? 'is-open' : ''}`}
                 >
-                  <Shield size={12} className="text-[var(--dsw-alias-label-secondary)]" />
-                  <span>{PERMISSION_META[permission].label}</span>
-                  <ChevronDown size={11} className="text-[var(--dsw-alias-label-tertiary)]" />
+                  <Shield size={14} className="shrink-0 text-[var(--dsw-alias-label-secondary)]" />
+                  <span className="dsh-composer-chip-label dsh-composer-perm-label">
+                    {PERMISSION_META[permission].label}
+                  </span>
+                  <ChevronDown size={12} className="dsh-composer-chip-chevron" />
                 </button>
                 {permOpen && (
-                  <div
-                    className="absolute bottom-full left-0 mb-2 w-60 rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-layer-3)] p-1 shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
-                    style={{ zIndex: 'var(--z-dropdown)' }}
-                  >
+                  <div className="dsh-composer-popover left-0 w-60" role="menu">
                     {(
                       Object.entries(PERMISSION_META) as Array<
                         [PermissionMode, { label: string; hint: string }]
@@ -440,16 +463,21 @@ export function Composer({
                           onPermissionChange(id)
                           setPermOpen(false)
                         }}
-                        className={`flex w-full flex-col rounded-lg px-2.5 py-1.5 text-left text-xs ${
-                          id === permission
-                            ? 'bg-[var(--accent-soft)] text-[var(--dsw-alias-link)]'
-                            : 'text-[var(--dsw-alias-label-primary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)]'
+                        className={`dsh-composer-menu-item ${
+                          id === permission ? 'is-selected' : ''
                         }`}
                       >
-                        <span className="font-medium">{meta.label}</span>
-                        <span className="text-[10.5px] text-[var(--dsw-alias-label-tertiary)]">
-                          {meta.hint}
-                        </span>
+                        <div className="flex min-w-0 flex-col">
+                          <span className="font-medium text-[var(--dsw-alias-label-primary)]">
+                            {meta.label}
+                          </span>
+                          <span className="text-[11px] text-[var(--dsw-alias-label-tertiary)]">
+                            {meta.hint}
+                          </span>
+                        </div>
+                        {id === permission && (
+                          <Check size={14} className="shrink-0 text-[var(--dsw-alias-state-business-primary)]" />
+                        )}
                       </button>
                     ))}
                   </div>
@@ -457,15 +485,11 @@ export function Composer({
               </div>
 
               {activeRunId && (
-                <div className="inline-flex h-7 items-center rounded-full border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-module-platform)] p-0.5 text-[11.5px]">
+                <div className="dsh-composer-runmode">
                   <button
                     type="button"
                     onClick={() => setSendMode('steer')}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
-                      sendMode === 'steer'
-                        ? 'bg-[var(--dsw-alias-bg-base)] font-medium text-[var(--dsw-alias-link)] shadow-sm'
-                        : 'text-[var(--dsw-alias-label-secondary)]'
-                    }`}
+                    className={`dsh-composer-runmode-btn ${sendMode === 'steer' ? 'is-active' : ''}`}
                   >
                     <CornerDownRight size={11} />
                     <span>Steer</span>
@@ -473,11 +497,7 @@ export function Composer({
                   <button
                     type="button"
                     onClick={() => setSendMode('queue')}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${
-                      sendMode === 'queue'
-                        ? 'bg-[var(--dsw-alias-bg-base)] font-medium text-[var(--dsw-alias-link)] shadow-sm'
-                        : 'text-[var(--dsw-alias-label-secondary)]'
-                    }`}
+                    className={`dsh-composer-runmode-btn ${sendMode === 'queue' ? 'is-active' : ''}`}
                   >
                     <ListPlus size={11} />
                     <span>排队</span>
@@ -486,9 +506,9 @@ export function Composer({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5">
-              {/* Model picker */}
-              <div className="relative">
+            <div className="dsh-composer-right">
+              {/* Model picker (DSH borderless chip) */}
+              <div className="relative min-w-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -496,21 +516,21 @@ export function Composer({
                     setPermOpen(false)
                     setPlusOpen(false)
                   }}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-module-platform)] px-2.5 text-[12px] text-[var(--dsw-alias-label-primary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)]"
-                >
-                  <Cpu size={12} className="text-[var(--dsw-alias-link)]" />
-                  <span className="max-w-[160px] truncate font-medium">
-                    {currentProvider
+                  aria-expanded={modelOpen}
+                  title={
+                    currentProvider
                       ? `${currentProvider.alias} · ${currentProvider.provider.model}`
-                      : '未配置模型'}
+                      : '未配置模型'
+                  }
+                  className={`dsh-composer-chip is-model ${modelOpen ? 'is-open' : ''}`}
+                >
+                  <span className="dsh-composer-chip-label">
+                    {currentProvider ? currentProvider.provider.model : '未配置模型'}
                   </span>
-                  <ChevronDown size={11} className="text-[var(--dsw-alias-label-tertiary)]" />
+                  <ChevronDown size={12} className="dsh-composer-chip-chevron" />
                 </button>
                 {modelOpen && (
-                  <div
-                    className="absolute right-0 bottom-full mb-2 w-64 rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-layer-3)] p-1 shadow-[0_8px_28px_rgba(0,0,0,0.18)]"
-                    style={{ zIndex: 'var(--z-dropdown)' }}
-                  >
+                  <div className="dsh-composer-popover right-0 w-64" role="menu">
                     {providers.map(p => (
                       <button
                         key={p.alias}
@@ -519,25 +539,28 @@ export function Composer({
                           onModelChange(p.alias)
                           setModelOpen(false)
                         }}
-                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs ${
-                          p.alias === model
-                            ? 'bg-[var(--accent-soft)] text-[var(--dsw-alias-link)]'
-                            : 'text-[var(--dsw-alias-label-primary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)]'
+                        className={`dsh-composer-menu-item ${
+                          p.alias === model ? 'is-selected' : ''
                         }`}
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="truncate font-medium">{p.alias}</div>
-                          <div className="truncate font-mono text-[10px] text-[var(--dsw-alias-label-tertiary)]">
+                          <div className="truncate font-mono text-[10.5px] text-[var(--dsw-alias-label-tertiary)]">
                             {p.provider.model}
                           </div>
                         </div>
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            (p.status ?? p.health?.status) === 'ready'
-                              ? 'bg-[var(--dsw-alias-state-success-primary)]'
-                              : 'bg-[var(--dsw-alias-state-warn-primary)]'
-                          }`}
-                        />
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              (p.status ?? p.health?.status) === 'ready'
+                                ? 'bg-[var(--dsw-alias-state-success-primary)]'
+                                : 'bg-[var(--dsw-alias-state-warn-primary)]'
+                            }`}
+                          />
+                          {p.alias === model && (
+                            <Check size={14} className="text-[var(--dsw-alias-state-business-primary)]" />
+                          )}
+                        </div>
                       </button>
                     ))}
                   </div>
@@ -549,7 +572,7 @@ export function Composer({
                   type="button"
                   onClick={onCancelRun}
                   aria-label="停止"
-                  className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--status-red-soft)] px-2.5 text-xs font-medium text-[var(--dsw-alias-state-error-primary)] hover:opacity-90"
+                  className="dsh-composer-stop"
                 >
                   <CircleStop size={13} />
                   <span>停止</span>
@@ -561,7 +584,7 @@ export function Composer({
                 onClick={() => onSend(activeRunId ? sendMode : 'start')}
                 disabled={!prompt.trim() || !modelReady}
                 aria-label="发送"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--dsw-alias-button-primary-fill)] text-[var(--dsw-alias-label-primary-foreground)] transition-opacity hover:bg-[var(--dsw-alias-button-primary-hover)] disabled:opacity-35"
+                className="dsh-composer-send"
               >
                 <ArrowUp size={16} />
               </button>
@@ -569,17 +592,41 @@ export function Composer({
           </div>
         </div>
 
-        {/* Below-composer real-time telemetry row */}
-        <div className="mt-1.5 flex items-center justify-center gap-2 text-center text-[11.5px] text-[var(--dsw-alias-label-tertiary)] tabular-nums">
-          <span>
-            {telemetry.turns} 轮 {telemetry.steps} 步 · {telemetry.tokPerSec} tok/s
+        {/* Below-composer DSH telemetry dock */}
+        <div className="dsh-composer-dock">
+          <span className="dsh-composer-stat">
+            <Gauge size={12} className="shrink-0 opacity-75" />
+            <span>
+              {telemetry.turns} 轮 {telemetry.steps} 步 · {telemetry.tokPerSec} tok/s
+            </span>
           </span>
-          <span aria-hidden="true">|</span>
-          <span>
-            {telemetry.totalLabel} tok · 缓存命中 {telemetry.cacheHitPct}%
+          <span className="dsh-composer-stat">
+            <Database size={12} className="shrink-0 opacity-75" />
+            <span>
+              {telemetry.totalLabel} tok · 缓存命中 {telemetry.cacheHitPct}%
+            </span>
           </span>
-          <span aria-hidden="true">|</span>
-          <span>上下文占比 {telemetry.contextPct}%</span>
+          <span className="dsh-composer-stat">
+            <svg
+              className="dsh-composer-ring"
+              width="13"
+              height="13"
+              viewBox="0 0 14 14"
+              aria-hidden="true"
+            >
+              <circle className="dsh-composer-ring-track" cx="7" cy="7" r={RING_RADIUS} />
+              <circle
+                className={`dsh-composer-ring-fill ${telemetry.contextPct >= 80 ? 'is-warn' : ''}`}
+                cx="7"
+                cy="7"
+                r={RING_RADIUS}
+                strokeDasharray={RING_CIRCUMFERENCE}
+                strokeDashoffset={ringOffset}
+                transform="rotate(-90 7 7)"
+              />
+            </svg>
+            <span>上下文占比 {telemetry.contextPct}%</span>
+          </span>
         </div>
 
         {error && (

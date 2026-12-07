@@ -89,8 +89,12 @@ describe('Composer popovers', () => {
       />,
     )
 
-    fireEvent.click(screen.getByText('deepseek · deepseek-chat'))
-    expect(screen.getByText('deepseek-chat')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /deepseek-chat/ }))
+    expect(screen.getByText('deepseek')).toBeInTheDocument()
+    expect(screen.getAllByText('deepseek-chat').length).toBeGreaterThanOrEqual(2)
+
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
   it('renders DSH placeholder, + quick inserter, and real-time telemetry row', () => {
