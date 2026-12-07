@@ -272,11 +272,13 @@ export function VscodeEditorArea({ workspaceId, onMentionFile }: VscodeEditorAre
       <div className="min-h-0 flex-1 overflow-hidden">
         {!activeTab ? (
           <div className="flex h-full flex-col items-center justify-center p-6 text-center text-[var(--text-tertiary)] select-none">
-            <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-sidebar)] shadow-[var(--shadow-sm)]">
-              <img src="/windcode-neon-wind-core.svg" alt="Windcode" className="h-11 w-11" />
-            </div>
+            <img
+              src="/windcode-neon-wind-core.svg"
+              alt="Windcode"
+              className="mb-4 h-16 w-16 rounded-2xl shadow-[var(--shadow-sm)]"
+            />
             <div className="text-lg font-semibold text-[var(--text-primary)]">
-              Windcode Workbench
+              Windcode
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               从左侧资源管理器、搜索结果或 Git 变更打开文件
