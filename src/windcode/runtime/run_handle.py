@@ -71,6 +71,11 @@ class RunHandle:
             raise RuntimeError("cannot compact a completed run")
         self._control.request_compaction()
 
+    def steer(self, text: str) -> None:
+        if self.done:
+            raise RuntimeError("cannot steer a completed run")
+        self._control.enqueue_steer(text)
+
     @property
     def permission_mode(self) -> PermissionMode:
         return self._policy.mode
@@ -95,6 +100,9 @@ class RunHandle:
 
     def subagents(self) -> tuple[SubagentRecord, ...]:
         return self._coordinator.list()
+
+    def subagent_snapshots(self) -> tuple[dict[str, object], ...]:
+        return self._coordinator.snapshots()
 
     async def cancel_subagent(self, subagent_id: str) -> None:
         if self.done:

@@ -6,15 +6,19 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 from uuid import uuid4
 
+from windcode.config import PermissionMode
 from windcode.domain.errors import RequiredExtensionError, WindcodeError
 from windcode.domain.events import (
     ApprovalRequested,
     ApprovalResponse,
+    PlanProposed,
+    PlanResponse,
     RunCancelled,
     RunCompleted,
     RunFailed,
     RunResult,
     RunStarted,
+    SteeringInjected,
     UserInputRequested,
     UserResponse,
 )
@@ -130,6 +134,7 @@ class AgentLoop:
             self._common,
             self.run_id,
             self._request_user,
+            self._submit_plan,
         )
         self.scheduler.approval_handler = self._approval_handler
 
@@ -203,6 +208,73 @@ class AgentLoop:
         if not isinstance(response, UserResponse):
             raise ValueError("user question received an approval response")
         return response.answers
+
+    async def _submit_plan(self, payload: object) -> object:
+        request_id = uuid4().hex
+        raw = cast(dict[str, Any], payload)
+        title = str(raw.get("title", "Implementation Plan"))
+        plan_markdown = str(raw.get("plan_markdown", ""))
+        recommended_mode = str(raw.get("recommended_mode", "accept_edits"))
+        await self.event_bus.publish(
+            PlanProposed(
+                **self._common(),
+                request_id=request_id,
+                title=title,
+                plan_markdown=plan_markdown,
+                recommended_mode=recommended_mode,
+            ),
+            durable=True,
+        )
+        response = await self.control.wait_for_response(request_id)
+        if not isinstance(response, PlanResponse):
+            raise ValueError("plan submission received a non-plan response")
+        if response.decision == "approve":
+            previous = self.scheduler.policy.mode
+            target = PermissionMode(response.target_mode or recommended_mode)
+            self.scheduler.policy.set_mode(target)
+            self.system_prompt = self.system_prompt.replace(
+                f"权限模式: {previous.value}.",
+                f"权限模式: {target.value}.",
+            )
+            return {"decision": "approve", "mode": target.value}
+        return {"decision": response.decision, "feedback": response.feedback or ""}
+
+    async def _drain_turn_inputs(
+        self,
+        messages: tuple[Message, ...],
+        *,
+        closing: bool = False,
+    ) -> tuple[tuple[Message, ...], bool]:
+        appended = False
+        steers = self.control.drain_steers()
+        for text in steers:
+            message = Message(Role.USER, (TextBlock(text),))
+            messages = (*messages, message)
+            self.event_bus.session_store.append(
+                "conversation_message",
+                message_to_dict(message),
+                durable=True,
+            )
+            await self.event_bus.publish(
+                SteeringInjected(**self._common(), text=text),
+                durable=True,
+            )
+            appended = True
+        if self.inbound_message_source is not None:
+            inbound = (
+                await self.inbound_message_source.drain_or_close_inbound()
+                if closing and not appended
+                else await self.inbound_message_source.drain_inbound()
+            )
+            for message in inbound:
+                messages = (*messages, message)
+                self.event_bus.session_store.append(
+                    "conversation_message",
+                    message_to_dict(message),
+                    durable=True,
+                )
+                appended = True
+        return messages, appended
 
     def _settle_pending_tool_calls(self, pending: tuple[ScheduledCall, ...]) -> None:
         """Persist cancelled results for tool calls left unanswered on exit.
@@ -285,16 +357,7 @@ class AgentLoop:
         await self.event_bus.publish(RunStarted(**self._common(0), prompt=prompt), durable=True)
         try:
             while True:
-                if self.inbound_message_source is not None:
-                    inbound = await self.inbound_message_source.drain_inbound()
-                    if inbound:
-                        messages = (*messages, *inbound)
-                        for message in inbound:
-                            self.event_bus.session_store.append(
-                                "conversation_message",
-                                message_to_dict(message),
-                                durable=True,
-                            )
+                messages, _ = await self._drain_turn_inputs(messages)
                 self._turn = self.control.start_model_step()
                 turn = await self._model_turn.execute(messages, total_usage)
                 messages = turn.messages
@@ -314,17 +377,9 @@ class AgentLoop:
                 pending_calls = scheduled
 
                 if not scheduled:
-                    if self.inbound_message_source is not None:
-                        inbound = await self.inbound_message_source.drain_or_close_inbound()
-                        if inbound:
-                            messages = (*messages, *inbound)
-                            for message in inbound:
-                                self.event_bus.session_store.append(
-                                    "conversation_message",
-                                    message_to_dict(message),
-                                    durable=True,
-                                )
-                            continue
+                    messages, has_more = await self._drain_turn_inputs(messages, closing=True)
+                    if has_more:
+                        continue
                     result = build_run_result(final_text, tuple(records), usage=total_usage)
                     await self._observe_completion(result)
                     await self.event_bus.publish(

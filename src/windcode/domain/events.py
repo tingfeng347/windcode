@@ -33,7 +33,15 @@ class UserResponse:
     answers: dict[str, str]
 
 
-RunResponse = ApprovalResponse | UserResponse
+@dataclass(frozen=True, slots=True)
+class PlanResponse:
+    request_id: str
+    decision: str
+    target_mode: str | None = None
+    feedback: str | None = None
+
+
+RunResponse = ApprovalResponse | UserResponse | PlanResponse
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +167,31 @@ class ContextCompacted(AgentEvent):
 
 
 @dataclass(frozen=True, slots=True)
+class ContextUsageUpdated(AgentEvent):
+    kind: ClassVar[str] = "context_usage_updated"
+    used_tokens: int = 0
+    max_tokens: int = 0
+    cached_tokens: int = 0
+    message_count: int = 0
+    compaction_stage: str = "none"
+
+
+@dataclass(frozen=True, slots=True)
+class SteeringInjected(AgentEvent):
+    kind: ClassVar[str] = "steering_injected"
+    text: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PlanProposed(AgentEvent):
+    kind: ClassVar[str] = "plan_proposed"
+    request_id: str = ""
+    title: str = ""
+    plan_markdown: str = ""
+    recommended_mode: str = "accept_edits"
+
+
+@dataclass(frozen=True, slots=True)
 class RunCompleted(AgentEvent):
     kind: ClassVar[str] = "run_completed"
     result: RunResult = field(default_factory=lambda: RunResult(status="completed"))
@@ -228,6 +261,7 @@ class SubagentProgress(SubagentEvent):
     kind: ClassVar[str] = "subagent_progress"
     activity: str = ""
     usage: Usage = field(default_factory=Usage)
+    tool_calls: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,6 +352,9 @@ AgentEventType = (
     | ModelRetrying
     | ModelFallback
     | ContextCompacted
+    | ContextUsageUpdated
+    | SteeringInjected
+    | PlanProposed
     | RunCompleted
     | RunFailed
     | RunCancelled
@@ -530,6 +567,25 @@ def event_from_dict(value: Mapping[str, object]) -> AgentEventType:
             before_tokens=_int_value(raw.get("before_tokens")),
             after_tokens=_int_value(raw.get("after_tokens")),
         )
+    if kind == ContextUsageUpdated.kind:
+        return ContextUsageUpdated(
+            **common,
+            used_tokens=_int_value(raw.get("used_tokens")),
+            max_tokens=_int_value(raw.get("max_tokens")),
+            cached_tokens=_int_value(raw.get("cached_tokens")),
+            message_count=_int_value(raw.get("message_count")),
+            compaction_stage=str(raw.get("compaction_stage", "none")),
+        )
+    if kind == SteeringInjected.kind:
+        return SteeringInjected(**common, text=str(raw.get("text", "")))
+    if kind == PlanProposed.kind:
+        return PlanProposed(
+            **common,
+            request_id=str(raw.get("request_id", "")),
+            title=str(raw.get("title", "")),
+            plan_markdown=str(raw.get("plan_markdown", "")),
+            recommended_mode=str(raw.get("recommended_mode", "accept_edits")),
+        )
     if kind == RunCompleted.kind:
         result = _mapping(raw.get("result"))
         changed = result.get("changed_files", ())
@@ -588,6 +644,7 @@ def event_from_dict(value: Mapping[str, object]) -> AgentEventType:
             **_subagent_common(raw),
             activity=str(raw.get("activity", "")),
             usage=_usage(raw.get("usage")),
+            tool_calls=_int_value(raw.get("tool_calls")),
         )
     if kind in {SubagentMessageSent.kind, SubagentMessageDelivered.kind}:
         event_type = (

@@ -5,6 +5,7 @@ from typing import Any
 
 from windcode.application.configuration import ConfigurationApplication
 from windcode.memory import (
+    ConsolidationReport,
     MemoryActivation,
     MemoryKind,
     MemoryRecord,
@@ -104,6 +105,9 @@ class MemoryApplication:
 
     async def draft_skill(self, memory_id: str) -> str:
         return await self.require().draft_skill(memory_id)
+
+    async def consolidate(self, *, stale_days: int = 30) -> ConsolidationReport:
+        return await self.require().consolidate(stale_days=stale_days)
 
     async def set_enabled(
         self,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,14 @@ from windcode.memory.models import (
     MemoryStatus,
 )
 from windcode.memory.store import MemoryStore, project_identifier
+
+
+@dataclass(frozen=True, slots=True)
+class ConsolidationReport:
+    scanned: int
+    deduplicated: tuple[str, ...]
+    archived_stale: tuple[str, ...]
+    promoted: tuple[str, ...]
 
 
 class MemoryService:
@@ -251,4 +260,57 @@ class MemoryService:
             "## Verification evidence\n\n"
             + "\n".join(f"- {item}" for item in record.evidence)
             + "\n"
+        )
+
+    async def consolidate(self, *, stale_days: int = 30) -> ConsolidationReport:
+        """Deduplicate, promote clean candidates, and archive stale low-confidence records."""
+        records = await self.store.list(project_id=self.project_id)
+        cutoff = datetime.now(UTC) - timedelta(days=stale_days)
+        active_keys = {
+            (record.kind, record.scope, " ".join(record.title.casefold().split()))
+            for record in records
+            if record.status is MemoryStatus.ACTIVE
+        }
+        seen_candidates: dict[tuple[MemoryKind, MemoryScope, str], MemoryRecord] = {}
+        deduplicated: list[str] = []
+        archived_stale: list[str] = []
+        promoted: list[str] = []
+
+        ordered = sorted(
+            records,
+            key=lambda item: (item.confidence, item.updated_at),
+            reverse=True,
+        )
+        for record in ordered:
+            if record.status is not MemoryStatus.CANDIDATE:
+                continue
+            key = (record.kind, record.scope, " ".join(record.title.casefold().split()))
+            if key in active_keys or key in seen_candidates:
+                await self.store.transition(record.memory_id, MemoryStatus.ARCHIVED)
+                deduplicated.append(record.memory_id)
+                continue
+            seen_candidates[key] = record
+            updated_at = (
+                record.updated_at.replace(tzinfo=UTC)
+                if record.updated_at.tzinfo is None
+                else record.updated_at
+            )
+            if record.confidence < 0.25 and not record.evidence and updated_at < cutoff:
+                await self.store.transition(record.memory_id, MemoryStatus.ARCHIVED)
+                archived_stale.append(record.memory_id)
+                continue
+            if (
+                record.kind is not MemoryKind.SOP
+                and not record.conflicts_with
+                and record.confidence >= 0.7
+            ):
+                await self.store.transition(record.memory_id, MemoryStatus.ACTIVE)
+                promoted.append(record.memory_id)
+                active_keys.add(key)
+
+        return ConsolidationReport(
+            scanned=len(records),
+            deduplicated=tuple(deduplicated),
+            archived_stale=tuple(archived_stale),
+            promoted=tuple(promoted),
         )

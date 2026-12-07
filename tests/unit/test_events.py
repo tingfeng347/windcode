@@ -59,9 +59,9 @@ def test_event_round_trip() -> None:
     assert restored == event
 
 
-def test_all_30_event_types_round_trip() -> None:
+def test_all_event_types_round_trip() -> None:
     event_types = cast(tuple[type[AgentEvent], ...], get_args(AgentEventType))
-    assert len(event_types) == 30
+    assert len(event_types) == 33
 
     for event_type in event_types:
         event = cast(

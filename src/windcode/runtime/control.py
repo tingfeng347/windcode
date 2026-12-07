@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from dataclasses import dataclass
 from time import monotonic
 
@@ -29,6 +30,7 @@ class RunControl:
         self._cancelled = asyncio.Event()
         self._compaction_requested = False
         self._pending: dict[str, asyncio.Future[RunResponse]] = {}
+        self._steers: deque[str] = deque()
 
     @property
     def cancelled(self) -> bool:
@@ -87,3 +89,16 @@ class RunControl:
         requested = self._compaction_requested
         self._compaction_requested = False
         return requested
+
+    def enqueue_steer(self, text: str) -> None:
+        cleaned = text.strip()
+        if not cleaned:
+            raise ValueError("steering text cannot be empty")
+        self._steers.append(cleaned)
+
+    def drain_steers(self) -> tuple[str, ...]:
+        if not self._steers:
+            return ()
+        items = tuple(self._steers)
+        self._steers.clear()
+        return items

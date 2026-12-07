@@ -22,7 +22,7 @@ from windcode.policy import CommandRule, PolicyEngine
 from windcode.policy.rules import CommandRuleStore
 from windcode.sandbox import SandboxBackend, SandboxPolicy, SandboxPreset, create_sandbox_backend
 from windcode.sessions import SessionStore
-from windcode.tools import ToolRegistry
+from windcode.tools import ToolRegistry, add_plan_tool
 from windcode.tools.shell import ShellTool
 
 
@@ -97,6 +97,7 @@ class ParentAccessBuilder:
         )
         self._restore_session_approvals(session, workspace, policy)
         child_tools = registry.clone()
+        add_plan_tool(registry)
         if "search_mcp_tools" in registry.names():
             search_mcp_tools = registry.get("search_mcp_tools")
             if isinstance(search_mcp_tools, SearchMcpToolsTool):

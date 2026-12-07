@@ -35,6 +35,7 @@ class ToolTurnRunner:
         event_fields: EventFields,
         run_id: str,
         request_user: UserRequest,
+        submit_plan: UserRequest | None = None,
     ) -> None:
         self._scheduler = scheduler
         self._control = control
@@ -42,6 +43,7 @@ class ToolTurnRunner:
         self._event_fields = event_fields
         self._run_id = run_id
         self._request_user = request_user
+        self._submit_plan = submit_plan
         scheduler.before_execute = self._before_execute
 
     async def _before_execute(
@@ -89,6 +91,7 @@ class ToolTurnRunner:
             run_id=self._run_id,
             cancelled=lambda: self._control.cancelled,
             request_user=self._request_user,
+            submit_plan=self._submit_plan,
         )
         results = await self._scheduler.execute(calls, context)
         blocks: list[ToolResultBlock] = []

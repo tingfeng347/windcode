@@ -42,6 +42,9 @@ class ContextBudget:
     reserved_output_tokens: int
     remaining_tokens: int
     should_compact: bool
+    window_tokens: int = 0
+    soft_compaction_at: int = 0
+    should_micro_compact: bool = False
 
 
 class TokenEstimator:
@@ -50,14 +53,23 @@ class TokenEstimator:
         window_tokens: int,
         *,
         compaction_threshold: float = 0.8,
+        soft_compaction_threshold: float | None = None,
         reserved_output_tokens: int = 4_096,
     ) -> None:
         if window_tokens <= reserved_output_tokens:
             raise ValueError("context window must exceed the reserved output budget")
         if not 0 < compaction_threshold < 1:
             raise ValueError("compaction threshold must be between zero and one")
+        resolved_soft = (
+            min(0.7, compaction_threshold * 0.85)
+            if soft_compaction_threshold is None
+            else soft_compaction_threshold
+        )
+        if not 0 < resolved_soft <= compaction_threshold:
+            raise ValueError("soft compaction threshold must be in (0, compaction_threshold]")
         self.window_tokens = window_tokens
         self.compaction_threshold = compaction_threshold
+        self.soft_compaction_threshold = resolved_soft
         self.reserved_output_tokens = reserved_output_tokens
 
     def estimate(
@@ -79,6 +91,10 @@ class TokenEstimator:
             int(self.window_tokens * self.compaction_threshold),
             self.window_tokens - self.reserved_output_tokens,
         )
+        soft_compaction_at = min(
+            int(self.window_tokens * self.soft_compaction_threshold),
+            compaction_at,
+        )
         remaining = max(0, self.window_tokens - self.reserved_output_tokens - estimated)
         return ContextBudget(
             estimated_tokens=estimated,
@@ -86,4 +102,7 @@ class TokenEstimator:
             reserved_output_tokens=self.reserved_output_tokens,
             remaining_tokens=remaining,
             should_compact=estimated >= compaction_at,
+            window_tokens=self.window_tokens,
+            soft_compaction_at=soft_compaction_at,
+            should_micro_compact=estimated >= soft_compaction_at,
         )

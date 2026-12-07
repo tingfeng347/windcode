@@ -18,6 +18,7 @@ from windcode.application import (
 from windcode.application.contracts import (
     CapabilityRecord,
     CommandRoute,
+    ConsolidationReport,
     EventRecord,
     ExtensionScope,
     ExtensionService,
@@ -445,6 +446,9 @@ class Windcode:
 
     async def draft_skill_from_memory(self, memory_id: str) -> str:
         return await self._memory_application.draft_skill(memory_id)
+
+    async def consolidate_memories(self, *, stale_days: int = 30) -> ConsolidationReport:
+        return await self._memory_application.consolidate(stale_days=stale_days)
 
     async def set_memory_enabled(self, enabled: bool, *, config_file: Path) -> None:
         await self._memory_application.set_enabled(
