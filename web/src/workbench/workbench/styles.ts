@@ -1,3 +1,4 @@
+import { workbenchAssetUrl } from '../transport/api.ts'
 import { DSH_MARK_PATH, DSH_MARK_VIEWBOX } from '../ui/DshMark.tsx'
 import { GIT_DIFF_ACCENTS } from '../git/GitSplitDiff.ts'
 import { WORKBENCH_MARK_SVG } from '../ui/WorkbenchMark.ts'
@@ -207,7 +208,7 @@ button.dvw-bottom-title{cursor:pointer}.dvw-bottom-title:hover,.dvw-bottom-title
 [data-dvw-conversation-panel]{position:fixed!important;top:calc(var(--dvw-titlebar-height) + 6px)!important;right:3px!important;bottom:var(--dvw-status-height,30px)!important;left:auto!important;width:calc(var(--dvw-chat-width) - 6px)!important;height:auto!important;min-width:0!important;z-index:21!important;border:1px solid var(--dsw-alias-border-l2)!important;border-radius:8px!important;overflow:hidden!important;box-shadow:none!important;box-sizing:border-box!important}
 [data-dvw-conversation-panel=""] [data-conversation-content]{font-size:14px}
 [data-dvw-conversation-panel=""] [data-conversation-content] pre{font-size:12px}
-[data-dvw-conversation-editor]{position:absolute;inset:0}
+[data-dvw-conversation-editor]{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden}
 .dvw-native-conversation{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;min-width:0;overflow:hidden}.dvw-native-conversation-header{position:relative;display:flex;flex-direction:column;flex:none;min-width:0;padding:10px 20px 0;border-bottom:1px solid var(--dsw-alias-border-l3,#333)}
 .dvw-native-conversation>[data-conversation-content]{flex:1;min-height:0}
 .dvw-sidebar-conversation-title-row{display:flex;align-items:center;gap:12px;min-height:36px}
@@ -930,11 +931,21 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-dvw-workbench-activ
 .dvw-graph>.dvw-group-head{padding-left:4px}
 .dvw-graph>.dvw-group-head>.dvw-group-toggle{padding-left:0;gap:3px}
 .codicon-gripper:before{content:"\eb04"}
+.dvw-chat[data-dvw-embedded-chat=true]{margin:0 3px;border:1px solid var(--dvw-border)!important;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;background:var(--dvw-base)}
+.dvw-chat-body[data-dvw-embedded-chat=true]{flex:1;min-height:0;height:100%;display:flex;flex-direction:column;overflow:hidden}
 `
 
 export function installStyles(): () => void {
   const id = 'dsh-vscode-workbench/styles'
   let tag = document.querySelector<HTMLStyleElement>(`style[data-plugin-css="${id}"]`)
-  if (tag === null) { tag = document.createElement('style'); tag.dataset.pluginCss = id; tag.textContent = CSS; document.head.append(tag) }
+  if (tag === null) {
+    tag = document.createElement('style')
+    tag.dataset.pluginCss = id
+    tag.textContent = CSS.replace(
+      "'/dsh-vscode/codicons/codicon.ttf'",
+      `'${workbenchAssetUrl('/dsh-vscode/codicons/codicon.ttf')}'`,
+    )
+    document.head.append(tag)
+  }
   return () => { tag?.remove() }
 }

@@ -79,7 +79,8 @@ const COMPOSER = '[data-composer-input],textarea'
 /** The Windcode composer input, preferring the copy shown inside the workbench. */
 export function findDshComposer(root: Document | HTMLElement = document): HTMLElement | null {
   const selector = `[data-composer-card] :is(${COMPOSER})`
-  return root.querySelector<HTMLElement>(`[data-dvw-conversation-panel] ${selector}`)
+  return root.querySelector<HTMLElement>(`[data-dvw-embedded-root] ${selector}`)
+    ?? root.querySelector<HTMLElement>(`[data-dvw-conversation-panel] ${selector}`)
     ?? root.querySelector<HTMLElement>(`[data-dvw-native-conversation="visible"] ${selector}`)
     ?? Array.from(root.querySelectorAll<HTMLElement>(selector)).find(input =>
       input.closest('[hidden], [inert], [data-dvw-native-conversation="hidden"]') === null) ?? null

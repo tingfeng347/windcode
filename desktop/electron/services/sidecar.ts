@@ -191,6 +191,12 @@ export function resolveWorkbenchHostCommand(options: ResolveSidecarOptions = {})
   }
 }
 
+function parseOptionalPort(raw: string | undefined): number | null {
+  if (!raw) return null
+  const num = Number(raw.trim())
+  return Number.isInteger(num) && num >= 1 && num <= 65535 ? num : null
+}
+
 export function pickFreePort(host = '127.0.0.1'): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = net.createServer()
@@ -431,7 +437,7 @@ export class SidecarManager {
     this.workbenchExitError = null
 
     const resolvedWorkspace = path.resolve(workspace)
-    const harnessPort = await pickFreePort('127.0.0.1')
+    const harnessPort = parseOptionalPort(process.env.WINDCODE_HARNESS_PORT) ?? await pickFreePort('127.0.0.1')
     const { command, argsPrefix, cwd } = resolveSidecarCommand()
     const args = [
       ...argsPrefix,
@@ -479,7 +485,7 @@ export class SidecarManager {
       let workbenchPort: number | null = null
       const wbCmd = resolveWorkbenchHostCommand({ cwd: cwd ?? resolvedWorkspace })
       if (wbCmd) {
-        workbenchPort = await pickFreePort('127.0.0.1')
+        workbenchPort = parseOptionalPort(process.env.WINDCODE_WORKBENCH_PORT) ?? await pickFreePort('127.0.0.1')
         const wbUrl = `http://127.0.0.1:${workbenchPort}`
         const wbArgs = [
           ...wbCmd.argsPrefix,

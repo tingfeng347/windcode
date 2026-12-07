@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FileEntry, SshConnection } from '../shared/types.ts'
-import { api, readApiResponse } from '../transport/api.ts'
+import { api, readApiResponse, workbenchAssetUrl } from '../transport/api.ts'
 import { copyText } from '../ui/clipboard.ts'
 import { isAddToDshShortcut } from '../dsh/dshComposer.ts'
 import { FileIcon } from '../workspace/FileIcon.tsx'
@@ -108,7 +108,7 @@ export function RemoteTree({ sessionId, connection, visible, onOpen, onOpenSourc
     for (const file of files) {
       try {
         const query = new URLSearchParams({ sessionId, directory: remoteFileUri(connection.id, directory), name: file.name })
-        const response = await fetch(`/dsh-vscode/upload?${query}`, { method: 'POST', body: file })
+        const response = await fetch(workbenchAssetUrl(`/dsh-vscode/upload?${query}`), { method: 'POST', body: file })
         const entry = await readApiResponse<FileEntry>(response, 'upload')
         uploaded.push(remoteFileUri(connection.id, entry.path))
       } catch (cause) {
@@ -153,9 +153,9 @@ export function RemoteTree({ sessionId, connection, visible, onOpen, onOpenSourc
     }
   }
 
-  const downloadUrl = (entry: FileEntry) => `/dsh-vscode/download?${new URLSearchParams({
+  const downloadUrl = (entry: FileEntry) => workbenchAssetUrl(`/dsh-vscode/download?${new URLSearchParams({
     sessionId, path: remoteFileUri(connection.id, entry.path),
-  })}`
+  })}`)
 
   const showMenu = (event: MouseEvent, entry?: FileEntry) => {
     event.preventDefault()

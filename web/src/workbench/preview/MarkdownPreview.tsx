@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
+import { workbenchAssetUrl } from '../transport/api.ts'
 
 export interface MarkdownHeading { depth:number; text:string; index:number }
 
@@ -12,7 +13,7 @@ export function markdownWorkspacePath(basePath:string,source:string):string|unde
 /** Render sanitized workspace Markdown with protected relative images and heading anchors. */
 export function MarkdownPreview({ source, sessionId, path }: { source: string; sessionId:string; path:string }) {
   const root=useRef<HTMLElement>(null)
-  const html=useMemo(()=>{const clean=DOMPurify.sanitize(marked.parse(source,{gfm:true,breaks:false}) as string,{USE_PROFILES:{html:true}});const template=document.createElement('template');template.innerHTML=clean;template.content.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach((heading,index)=>{heading.id=`dvw-heading-${index}`;heading.setAttribute('data-dvw-heading',String(index))});template.content.querySelectorAll('img').forEach(image=>{const target=markdownWorkspacePath(path,image.getAttribute('src')??'');if(target!==undefined)image.src=`/dsh-vscode/file?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(target)}`});return template.innerHTML},[source,sessionId,path])
+  const html=useMemo(()=>{const clean=DOMPurify.sanitize(marked.parse(source,{gfm:true,breaks:false}) as string,{USE_PROFILES:{html:true}});const template=document.createElement('template');template.innerHTML=clean;template.content.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach((heading,index)=>{heading.id=`dvw-heading-${index}`;heading.setAttribute('data-dvw-heading',String(index))});template.content.querySelectorAll('img').forEach(image=>{const target=markdownWorkspacePath(path,image.getAttribute('src')??'');if(target!==undefined)image.src=workbenchAssetUrl(`/dsh-vscode/file?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(target)}`)});return template.innerHTML},[source,sessionId,path])
   useEffect(()=>{const listener=(event:Event)=>{const index=(event as CustomEvent<number>).detail;root.current?.querySelector<HTMLElement>(`[data-dvw-heading="${index}"]`)?.scrollIntoView({behavior:'smooth',block:'start'})};window.addEventListener('dvw-markdown-heading',listener);return()=>window.removeEventListener('dvw-markdown-heading',listener)},[])
   return <article ref={root} className="dvw-markdown" onClick={event=>{
     const anchor=(event.target as Element).closest('a');if(anchor===null)return
