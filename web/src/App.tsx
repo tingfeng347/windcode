@@ -220,6 +220,8 @@ export function App() {
   const latestTraceTokens = latestTrace?.usage
     ? (latestTrace.usage.input_tokens ?? 0) + (latestTrace.usage.output_tokens ?? 0)
     : null
+  const turnsCount = useMemo(() => items.filter(item => item.type === 'user').length, [items])
+  const stepsCount = useMemo(() => items.filter(item => item.type === 'tool').length, [items])
   const handleOpenFileInWorkbench = useCallback(
     (filePath: string) => {
       openIdeFileTab(filePath)
@@ -666,6 +668,10 @@ export function App() {
                     modelReady={bootstrap?.model_ready ?? false}
                     activeRunId={activeRunId}
                     error={wsError}
+                    contextUsage={contextUsage}
+                    turnsCount={turnsCount}
+                    stepsCount={stepsCount}
+                    latestTrace={latestTrace}
                     onSend={mode => void handleSend(mode)}
                     onCancelRun={handleCancelRun}
                   />
