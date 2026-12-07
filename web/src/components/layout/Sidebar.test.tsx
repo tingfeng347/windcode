@@ -75,4 +75,55 @@ describe('Sidebar', () => {
     expect(collapseBtn).toHaveClass('shrink-0')
     expect(screen.getByText('HARNESS')).toHaveClass('shrink-0')
   })
+
+  it('renders delete buttons per session without triggering open and disables running sessions', () => {
+    delete window.desktopHost
+    const onOpenSession = vi.fn()
+    const onDeleteSession = vi.fn()
+
+    render(
+      <Sidebar
+        workspaces={[{ id: 'w1', name: 'windcode', path: '/tmp/windcode' }]}
+        workspace={{ id: 'w1', name: 'windcode', path: '/tmp/windcode' }}
+        gitInfo={null}
+        sessions={[
+          {
+            session_id: 's1',
+            created_at: '2026-12-07T10:00:00Z',
+            updated_at: '2026-12-07T10:00:00Z',
+            status: 'active',
+            summary: '现在的时间',
+            runtime_status: 'idle',
+          },
+          {
+            session_id: 's2',
+            created_at: '2026-12-07T10:05:00Z',
+            updated_at: '2026-12-07T10:05:00Z',
+            status: 'active',
+            summary: '运行中任务',
+            runtime_status: 'running',
+          },
+        ]}
+        activeSessionId="s1"
+        sessionQuery=""
+        onSessionQueryChange={vi.fn()}
+        onSelectWorkspace={vi.fn()}
+        onAddWorkspace={vi.fn(async () => undefined)}
+        onCreateWorktree={vi.fn(async () => undefined)}
+        onNewChat={vi.fn()}
+        onOpenSession={onOpenSession}
+        onDeleteSession={onDeleteSession}
+        onClearHistory={vi.fn()}
+      />,
+    )
+
+    const delIdle = screen.getByRole('button', { name: '删除会话 现在的时间' })
+    fireEvent.click(delIdle)
+    expect(onDeleteSession).toHaveBeenCalledTimes(1)
+    expect(onDeleteSession).toHaveBeenCalledWith(expect.objectContaining({ session_id: 's1' }))
+    expect(onOpenSession).not.toHaveBeenCalled()
+
+    const delRunning = screen.getByRole('button', { name: '删除会话 运行中任务' })
+    expect(delRunning).toBeDisabled()
+  })
 })

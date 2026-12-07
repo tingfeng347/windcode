@@ -4,6 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from windcode.application.sessions import SessionApplication
 from windcode.sessions import SessionStore
 from windcode.web.app import create_web_app
 
@@ -119,3 +120,38 @@ def test_web_can_clear_workspace_session_history(tmp_path: Path) -> None:
         assert client.get(f"/api/v1/workspaces/{workspace_id}/sessions").json() == []
         archived = list((sessions_root / ".archive").glob("*/*"))
         assert {path.name for path in archived} == {"one", "two"}
+
+
+def test_web_delete_single_session_and_rejects_missing_or_traversal(tmp_path: Path) -> None:
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    app = create_web_app(
+        initial_workspace=workspace,
+        web_root=tmp_path / "web",
+        state_root=tmp_path / "state",
+    )
+
+    with TestClient(app) as client:
+        workspace_id = client.get("/api/v1/workspaces").json()["selected"]
+        client.get(f"/api/v1/workspaces/{workspace_id}/sessions")
+        sessions_root = tmp_path / "state" / "sessions"
+        SessionStore.create(sessions_root, "sess-1")
+        SessionStore.create(sessions_root, "sess-2")
+
+        removed = client.delete(f"/api/v1/workspaces/{workspace_id}/sessions/sess-1")
+        assert removed.status_code == 200
+        assert removed.json() == {"deleted": True, "session_id": "sess-1"}
+
+        remaining = client.get(f"/api/v1/workspaces/{workspace_id}/sessions").json()
+        assert [item["session_id"] for item in remaining] == ["sess-2"]
+
+        assert (
+            client.delete(f"/api/v1/workspaces/{workspace_id}/sessions/sess-1").status_code == 404
+        )
+        assert (
+            client.delete(f"/api/v1/workspaces/{workspace_id}/sessions/%2e%2e").status_code == 404
+        )
+        app_service = SessionApplication(tmp_path / "state")
+        assert app_service.delete("..") is False
+        assert app_service.delete("a/b") is False
+        assert app_service.delete(".archive") is False

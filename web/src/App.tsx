@@ -78,6 +78,7 @@ export function App() {
   const setSessionQuery = useSessionStore(s => s.setQuery)
   const fetchSessions = useSessionStore(s => s.fetchSessions)
   const updateRuntimeStatus = useSessionStore(s => s.updateRuntimeStatus)
+  const deleteSingleSession = useSessionStore(s => s.deleteSession)
   const clearAllSessions = useSessionStore(s => s.clearAll)
 
   const allTabs = useTabStore(s => s.tabs)
@@ -89,6 +90,7 @@ export function App() {
   const closeTab = useTabStore(s => s.closeTab)
   const bindDraftToSession = useTabStore(s => s.bindDraftToSession)
   const updateTabTitle = useTabStore(s => s.updateTabTitle)
+  const closeSessionTab = useTabStore(s => s.closeSessionTab)
   const clearWorkspaceTabs = useTabStore(s => s.clearWorkspaceTabs)
 
   const bySession = useChatStore(s => s.bySession)
@@ -472,6 +474,19 @@ export function App() {
     }
   }
 
+  const handleDeleteSession = async (session: SessionMeta) => {
+    if (!workspace) return
+    const label = session.summary || '未命名会话'
+    if (!window.confirm(`确定删除会话“${label}”吗？`)) return
+    try {
+      await deleteSingleSession(workspace.id, session.session_id)
+      closeSessionTab(workspace.id, session.session_id)
+      pushToast('已删除会话', 'success')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error')
+    }
+  }
+
   const handlePermissionChange = async (mode: PermissionMode) => {
     setPermissionMode(mode)
     if (workspace && activeRunId) {
@@ -632,6 +647,7 @@ export function App() {
               }}
               onNewChat={() => workspace && newDraftTab(workspace.id)}
               onOpenSession={handleOpenSession}
+              onDeleteSession={session => void handleDeleteSession(session)}
               onClearHistory={() => void handleClearHistory()}
             />
           )}
