@@ -4,7 +4,7 @@ import type { TranscriptItem } from '@/types'
 import { MessageList } from './MessageList'
 
 describe('MessageList', () => {
-  it('renders inline WindcodeLogo avatar without outer box and aligns tool cards with pl-10', () => {
+  it('renders flush-left WindcodeLogo avatar and aligns tool rows at peer level', () => {
     const items: TranscriptItem[] = [
       {
         id: 'user-1',
@@ -22,6 +22,14 @@ describe('MessageList', () => {
         elapsedSeconds: 0.1,
       },
       {
+        id: 'approval-1',
+        type: 'approval',
+        requestId: 'req-1',
+        summary: '执行工具: shell',
+        risk: 'high',
+        choices: ['allow_once', 'deny'],
+      },
+      {
         id: 'assistant-1',
         type: 'assistant',
         text: '当前时间：2026-12-07',
@@ -35,6 +43,7 @@ describe('MessageList', () => {
         items={items}
         activeRunId={null}
         queuedPrompts={[]}
+        hideApprovals
         onAddWorkspace={vi.fn(async () => undefined)}
         onSuggestion={vi.fn()}
         onApproval={vi.fn()}
@@ -46,12 +55,12 @@ describe('MessageList', () => {
 
     const avatar = screen.getByRole('img', { name: 'Windcode' })
     expect(avatar.tagName.toLowerCase()).toBe('svg')
-    expect(avatar).toHaveClass('h-7', 'w-7', 'shrink-0')
+    expect(avatar).toHaveClass('h-5', 'w-5', 'shrink-0')
     expect(avatar.closest('article')).toBeInTheDocument()
 
     const toolButton = screen.getByRole('button', { name: /shell/ })
-    const alignedWrapper = toolButton.closest('.pl-10')
-    expect(alignedWrapper).toBeInTheDocument()
+    expect(toolButton.closest('.pl-10')).toBeNull()
+    expect(screen.queryByText('等待执行授权')).not.toBeInTheDocument()
     expect(container.querySelector('img[src*="windcode-neon-wind-core.svg"]')).toBeNull()
   })
 })

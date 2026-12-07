@@ -18,25 +18,24 @@ function makeTool(overrides: Partial<ToolCallItem> = {}): ToolCallItem {
 }
 
 describe('ActivityGroup', () => {
-  it('renders a single header button without a duplicate inner row for a single tool call', () => {
+  it('renders a lightweight DSH disclosure row and toggles IN/OUT card for a single tool', () => {
     render(<ActivityGroup tools={[makeTool()]} />)
 
     expect(screen.getAllByText('shell')).toHaveLength(1)
     expect(screen.getAllByRole('button')).toHaveLength(1)
     expect(screen.getByText('0.1s')).toBeInTheDocument()
-    expect(screen.getByText('完成')).toBeInTheDocument()
-    expect(screen.queryByText('输入参数')).not.toBeInTheDocument()
+    expect(screen.queryByText('输入')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button'))
-    expect(screen.getByText('输入参数')).toBeInTheDocument()
-    expect(screen.getByText('输出结果')).toBeInTheDocument()
+    expect(screen.getByText('输入')).toBeInTheDocument()
+    expect(screen.getByText('输出')).toBeInTheDocument()
     expect(screen.getByText('2026-12-07 21:07:41 CST (周一)')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button'))
-    expect(screen.queryByText('输入参数')).not.toBeInTheDocument()
+    expect(screen.queryByText('输入')).not.toBeInTheDocument()
   })
 
-  it('renders group summary and expands individual rows when multiple tools exist', () => {
+  it('renders group summary and expands child rows with DSH IN/OUT cards when multiple tools exist', () => {
     const tools = [
       makeTool({ id: 'tool-1', callId: 'call-1', name: 'read_file', arguments: { path: 'a.ts' } }),
       makeTool({
@@ -56,7 +55,8 @@ describe('ActivityGroup', () => {
     expect(shellRow).toBeInTheDocument()
     fireEvent.click(shellRow)
 
-    expect(screen.getByText('输入参数')).toBeInTheDocument()
+    expect(screen.getByText('输入')).toBeInTheDocument()
+    expect(screen.getByText('输出')).toBeInTheDocument()
     expect(screen.getByText('all tests passed')).toBeInTheDocument()
   })
 })

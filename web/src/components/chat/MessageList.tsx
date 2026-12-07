@@ -28,6 +28,7 @@ interface MessageListProps {
   activeRunId: string | null
   queuedPrompts: QueuedPrompt[]
   latestTraceTokens?: number | null
+  hideApprovals?: boolean
   onAddWorkspace: (path: string) => Promise<void>
   onSuggestion: (prompt: string) => void
   onApproval: (requestId: string, decision: string) => void
@@ -142,6 +143,7 @@ export function MessageList({
   activeRunId,
   queuedPrompts,
   latestTraceTokens,
+  hideApprovals = false,
   onAddWorkspace,
   onSuggestion,
   onApproval,
@@ -173,7 +175,7 @@ export function MessageList({
 
   return (
     <section className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-      <div className="mx-auto max-w-3xl space-y-4">
+      <div className="mx-auto max-w-3xl space-y-3">
         {displayItems.length === 0 && (
           <div className="flex flex-col items-center py-12 text-center">
             <WindcodeLogo className="mb-4 h-12 w-12" />
@@ -236,9 +238,14 @@ export function MessageList({
               typeof latestTraceTokens === 'number' &&
               latestTraceTokens > 0
             return (
-              <article key={item.id} className="group flex items-start gap-3">
-                <WindcodeLogo className="mt-0.5 h-7 w-7 shrink-0" />
-                <div className="min-w-0 flex-1">
+              <article key={item.id} className="group space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <WindcodeLogo className="h-5 w-5 shrink-0" />
+                  <span className="text-[12px] font-medium text-[var(--dsw-alias-label-secondary)]">
+                    Windcode
+                  </span>
+                </div>
+                <div className="min-w-0">
                   <MarkdownRenderer content={item.text} onOpenFile={onOpenFile} />
                   {item.streaming && activeRunId && (
                     <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse rounded-sm bg-[var(--accent)] align-middle" />
@@ -270,81 +277,69 @@ export function MessageList({
           }
 
           if (item.type === 'reasoning') {
-            return (
-              <div key={item.id} className="pl-10">
-                <ThinkingBlock text={item.text} streaming={item.streaming} />
-              </div>
-            )
+            return <ThinkingBlock key={item.id} text={item.text} streaming={item.streaming} />
           }
 
           if (item.type === 'activity_group') {
-            return (
-              <div key={item.id} className="pl-10">
-                <ActivityGroup tools={item.tools} />
-              </div>
-            )
+            return <ActivityGroup key={item.id} tools={item.tools} />
           }
 
           if (item.type === 'approval') {
+            if (hideApprovals) return null
             return (
-              <div key={item.id} className="pl-10">
-                <PermissionDialog
-                  item={item}
-                  onDecision={decision => onApproval(item.requestId, decision)}
-                />
-              </div>
+              <PermissionDialog
+                key={item.id}
+                item={item}
+                onDecision={decision => onApproval(item.requestId, decision)}
+              />
             )
           }
 
           if (item.type === 'question') {
             return (
-              <div key={item.id} className="pl-10">
-                <AskUserQuestionCard
-                  item={item}
-                  onSubmit={answers => onQuestions(item.requestId, answers)}
-                />
-              </div>
+              <AskUserQuestionCard
+                key={item.id}
+                item={item}
+                onSubmit={answers => onQuestions(item.requestId, answers)}
+              />
             )
           }
 
           if (item.type === 'plan') {
             return (
-              <div key={item.id} className="pl-10">
-                <PlanModePreview
-                  item={item}
-                  onDecide={(decision, targetMode, feedback) =>
-                    onPlanDecision(item.requestId, decision, targetMode, feedback)
-                  }
-                />
-              </div>
+              <PlanModePreview
+                key={item.id}
+                item={item}
+                onDecide={(decision, targetMode, feedback) =>
+                  onPlanDecision(item.requestId, decision, targetMode, feedback)
+                }
+              />
             )
           }
 
           if (item.type === 'turn_changes') {
             return (
-              <div key={item.id} className="pl-10">
-                <TurnChangeCard
-                  files={item.files}
-                  verification={item.verification}
-                  status={item.status}
-                />
-              </div>
+              <TurnChangeCard
+                key={item.id}
+                files={item.files}
+                verification={item.verification}
+                status={item.status}
+              />
             )
           }
 
           if (item.type === 'notice') {
             return (
-              <div key={item.id} className="pl-10">
-                <div
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
-                    item.tone === 'error'
-                      ? 'border-[var(--status-red)]/30 bg-[var(--status-red-soft)] text-[var(--status-red)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  <CircleAlert size={14} className="shrink-0" />
-                  <span className="whitespace-pre-wrap">{item.text}</span>
-                </div>
+              <div
+                key={item.id}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  item.tone === 'error'
+                    ? 'border-[var(--status-red)]/30 bg-[var(--status-red-soft)] text-[var(--status-red)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <CircleAlert size={14} className="shrink-0" />
+                <span className="whitespace-pre-wrap">{item.text}</span>
               </div>
             )
           }

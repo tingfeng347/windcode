@@ -10,6 +10,7 @@ import { Composer } from '@/components/chat/Composer'
 import { ContextTab } from '@/components/chat/ContextTab'
 import { DshConversationHeader } from '@/components/chat/DshConversationHeader'
 import { MessageList } from '@/components/chat/MessageList'
+import { PermissionDialog } from '@/components/chat/PermissionDialog'
 import { TrajectoryView } from '@/components/chat/TrajectoryView'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { ToastContainer } from '@/components/layout/ToastContainer'
@@ -27,7 +28,7 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { useTabStore } from '@/stores/tabStore'
 import { useUIStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
-import type { PermissionMode, SessionMeta, SessionStateSnapshot } from '@/types'
+import type { PermissionMode, SessionMeta, SessionStateSnapshot, TranscriptItem } from '@/types'
 
 const COMMAND_BLOCKLIST_WHILE_RUNNING = new Set([
   'new',
@@ -221,6 +222,13 @@ export function App() {
     : null
   const turnsCount = useMemo(() => items.filter(item => item.type === 'user').length, [items])
   const stepsCount = useMemo(() => items.filter(item => item.type === 'tool').length, [items])
+  const pendingApprovals = useMemo(
+    () =>
+      items.filter(
+        (item): item is Extract<TranscriptItem, { type: 'approval' }> => item.type === 'approval',
+      ),
+    [items],
+  )
   const handleOpenFileInWorkbench = useCallback(
     (filePath: string) => {
       openIdeFileTab(filePath)
@@ -641,6 +649,7 @@ export function App() {
                   activeRunId={activeRunId}
                   queuedPrompts={queuedPrompts}
                   latestTraceTokens={latestTraceTokens}
+                  hideApprovals
                   onAddWorkspace={async p => {
                     await addWorkspace(p)
                   }}
@@ -651,6 +660,20 @@ export function App() {
                   onRewind={handleRewind}
                   onOpenFile={handleOpenFileInWorkbench}
                 />
+
+                {pendingApprovals.length > 0 && (
+                  <div data-testid="approval-dock" className="shrink-0 px-4 pt-2 pb-1 sm:px-8">
+                    <div className="mx-auto max-w-3xl space-y-2">
+                      {pendingApprovals.map(item => (
+                        <PermissionDialog
+                          key={item.id}
+                          item={item}
+                          onDecision={decision => handleApproval(item.requestId, decision)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {workspace && (
                   <Composer
