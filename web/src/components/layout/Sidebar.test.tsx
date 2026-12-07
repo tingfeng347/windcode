@@ -38,7 +38,7 @@ describe('Sidebar', () => {
     }
   })
 
-  it('places collapse button inside macOS top drag strip separate from HARNESS badge', () => {
+  it('places collapse button inside macOS top drag strip without HARNESS badge', () => {
     window.desktopHost = {
       isDesktop: true,
       platform: 'darwin',
@@ -57,7 +57,8 @@ describe('Sidebar', () => {
     const strip = screen.getByTestId('sidebar-macos-strip')
     const collapseBtn = screen.getByRole('button', { name: '收起侧边栏' })
     expect(strip).toContainElement(collapseBtn)
-    expect(strip).not.toHaveTextContent('HARNESS')
+    expect(screen.getAllByText('windcode').length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText('HARNESS')).not.toBeInTheDocument()
     expect(collapseBtn).toHaveClass('shrink-0')
 
     fireEvent.click(collapseBtn)
@@ -73,7 +74,8 @@ describe('Sidebar', () => {
     expect(screen.queryByTestId('sidebar-macos-strip')).not.toBeInTheDocument()
     const collapseBtn = screen.getByRole('button', { name: '收起侧边栏' })
     expect(collapseBtn).toHaveClass('shrink-0')
-    expect(screen.getByText('HARNESS')).toHaveClass('shrink-0')
+    expect(screen.getAllByText('windcode').length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText('HARNESS')).not.toBeInTheDocument()
   })
 
   it('renders delete buttons per session without triggering open and disables running sessions', () => {

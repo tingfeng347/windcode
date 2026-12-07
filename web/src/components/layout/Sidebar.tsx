@@ -153,9 +153,6 @@ export function Sidebar({
             <span className="truncate text-[14px] font-semibold tracking-tight text-[var(--dsw-alias-label-primary)]">
               windcode
             </span>
-            <span className="shrink-0 rounded-md bg-[var(--dsw-alias-brand-primary)] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider text-[var(--dsw-alias-label-primary-foreground)] uppercase">
-              HARNESS
-            </span>
           </div>
         </>
       ) : (
@@ -164,9 +161,6 @@ export function Sidebar({
             <WindcodeLogo className="h-[18px] w-[18px] shrink-0" />
             <span className="truncate text-[14px] font-semibold tracking-tight text-[var(--dsw-alias-label-primary)]">
               windcode
-            </span>
-            <span className="shrink-0 rounded-md bg-[var(--dsw-alias-brand-primary)] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider text-[var(--dsw-alias-label-primary-foreground)] uppercase">
-              HARNESS
             </span>
           </div>
           <button
