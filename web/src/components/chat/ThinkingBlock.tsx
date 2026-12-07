@@ -11,7 +11,7 @@ export function ThinkingBlock({ text, streaming }: ThinkingBlockProps) {
   const firstLine = text.split('\n').find(l => l.trim())?.trim() ?? '思考过程'
 
   return (
-    <div className="my-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/60">
+    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-subtle)]/60">
       <button
         type="button"
         onClick={() => setExpanded(v => !v)}

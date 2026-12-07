@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AtSign, Code2, Columns2, Eye, FolderOpen, Rows2, Terminal, X } from 'lucide-react'
 import ReactDiffViewer from 'react-diff-viewer-continued'
 import { api } from '@/api/client'
+import { WindcodeLogo } from '@/components/common/WindcodeLogo'
 import { CodeViewer } from '@/components/markdown/CodeViewer'
 import { MarkdownRenderer } from '@/components/markdown/MarkdownRenderer'
 import { PreviewTab } from '@/components/workbench/PreviewTab'
@@ -272,11 +273,7 @@ export function VscodeEditorArea({ workspaceId, onMentionFile }: VscodeEditorAre
       <div className="min-h-0 flex-1 overflow-hidden">
         {!activeTab ? (
           <div className="flex h-full flex-col items-center justify-center p-6 text-center text-[var(--text-tertiary)] select-none">
-            <img
-              src="/windcode-neon-wind-core.svg"
-              alt="Windcode"
-              className="mb-4 h-16 w-16 rounded-2xl shadow-[var(--shadow-sm)]"
-            />
+            <WindcodeLogo className="mb-4 h-16 w-16" />
             <div className="text-lg font-semibold text-[var(--text-primary)]">
               Windcode
             </div>

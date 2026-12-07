@@ -17,6 +17,7 @@ import {
   Settings,
   Trash2,
 } from 'lucide-react'
+import { WindcodeLogo } from '@/components/common/WindcodeLogo'
 import { getDesktopHost } from '@/lib/desktopHost'
 import { formatRelativeTime } from '@/lib/format'
 import { useUIStore } from '@/stores/uiStore'
@@ -76,6 +77,7 @@ export function Sidebar({
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({})
 
   const host = getDesktopHost()
+  const isMacDesktop = host.isDesktop && host.platform === 'darwin'
 
   useEffect(() => {
     if (!workspace) return
@@ -128,29 +130,54 @@ export function Sidebar({
       className="relative flex h-full shrink-0 flex-col border-r border-[var(--dsw-alias-border-l1)] bg-[var(--dsw-specific-sidebar-fill)] px-2 py-2 text-[var(--dsw-alias-label-primary)] select-none"
     >
       {/* Top brand + collapse + macOS traffic-light safe area */}
-      <div
-        className={`electron-drag flex h-10 shrink-0 items-center justify-between px-1.5 ${
-          host.isDesktop && host.platform === 'darwin' ? 'pl-20' : ''
-        }`}
-      >
-        <div className="electron-no-drag flex items-center gap-2">
-          <img src="/windcode-neon-wind-core.svg" alt="windcode" className="h-[18px] w-[18px]" />
-          <span className="text-[14px] font-semibold tracking-tight text-[var(--dsw-alias-label-primary)]">
-            windcode
-          </span>
-          <span className="rounded-md bg-[var(--dsw-alias-brand-primary)] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider text-[var(--dsw-alias-label-primary-foreground)] uppercase">
-            HARNESS
-          </span>
+      {isMacDesktop ? (
+        <>
+          <div
+            data-testid="sidebar-macos-strip"
+            className="electron-drag flex h-9 shrink-0 items-center justify-end px-1"
+          >
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              title="收起侧边栏"
+              aria-label="收起侧边栏"
+              className="electron-no-drag grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[var(--dsw-alias-label-secondary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)] hover:text-[var(--dsw-alias-label-primary)]"
+            >
+              <PanelLeftClose size={15} />
+            </button>
+          </div>
+          <div className="flex h-8 shrink-0 items-center gap-2 px-1.5">
+            <WindcodeLogo className="h-[18px] w-[18px] shrink-0" />
+            <span className="truncate text-[14px] font-semibold tracking-tight text-[var(--dsw-alias-label-primary)]">
+              windcode
+            </span>
+            <span className="shrink-0 rounded-md bg-[var(--dsw-alias-brand-primary)] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider text-[var(--dsw-alias-label-primary-foreground)] uppercase">
+              HARNESS
+            </span>
+          </div>
+        </>
+      ) : (
+        <div className="electron-drag flex h-10 shrink-0 items-center justify-between gap-2 px-1.5">
+          <div className="electron-no-drag flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+            <WindcodeLogo className="h-[18px] w-[18px] shrink-0" />
+            <span className="truncate text-[14px] font-semibold tracking-tight text-[var(--dsw-alias-label-primary)]">
+              windcode
+            </span>
+            <span className="shrink-0 rounded-md bg-[var(--dsw-alias-brand-primary)] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider text-[var(--dsw-alias-label-primary-foreground)] uppercase">
+              HARNESS
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            title="收起侧边栏"
+            aria-label="收起侧边栏"
+            className="electron-no-drag grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[var(--dsw-alias-label-secondary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)] hover:text-[var(--dsw-alias-label-primary)]"
+          >
+            <PanelLeftClose size={15} />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setSidebarOpen(false)}
-          title="收起侧边栏"
-          className="electron-no-drag grid h-7 w-7 place-items-center rounded-lg text-[var(--dsw-alias-label-secondary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)] hover:text-[var(--dsw-alias-label-primary)]"
-        >
-          <PanelLeftClose size={15} />
-        </button>
-      </div>
+      )}
 
       {/* Full-width rounded white New Session button */}
       <div className="px-1 pt-1.5 pb-2">

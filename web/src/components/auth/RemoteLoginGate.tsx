@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { KeyRound, ShieldCheck } from 'lucide-react'
 import { api, jsonBody, setAuthToken } from '@/api/client'
+import { WindcodeLogo } from '@/components/common/WindcodeLogo'
 
 interface RemoteLoginGateProps {
   initialPairCode?: string
@@ -42,7 +43,7 @@ export function RemoteLoginGate({ initialPairCode = '', onAuthenticated }: Remot
     <div className="flex h-full w-full items-center justify-center bg-[var(--surface-canvas)] p-6">
       <div className="w-full max-w-md rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-6 shadow-[var(--shadow-lg)]">
         <div className="mb-5 flex items-center gap-3">
-          <img src="/windcode-neon-wind-core.svg" alt="Windcode" className="h-9 w-9" />
+          <WindcodeLogo className="h-9 w-9 shrink-0" />
           <div>
             <h1 className="text-base font-semibold text-[var(--text-primary)]">连接到 Windcode</h1>
             <p className="text-xs text-[var(--text-secondary)]">
