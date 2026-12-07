@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useUIStore } from '@/stores/uiStore'
 import { App } from './App'
@@ -100,5 +100,87 @@ describe('App shell', () => {
     await waitFor(() => {
       expect(screen.getByRole('navigation', { name: '工作台活动栏' })).toBeInTheDocument()
     })
+  })
+
+  it('renders DSH home sidebar, conversation sub-tabs, and unified settings modal', async () => {
+    const ws = { id: 'w1', name: 'demo', path: '/tmp/demo' }
+    useUIStore.setState({ layoutMode: 'dsh', dshSubTab: 'chat', settingsOpen: false })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/v1/auth/status')) {
+          return new Response(
+            JSON.stringify({ remote_enabled: false, is_loopback: true, requires_auth: false }),
+          )
+        }
+        if (url.includes('/api/v1/workspaces/w1/commands')) {
+          return new Response(JSON.stringify({ items: [] }))
+        }
+        if (url.includes('/api/v1/workspaces/w1/git/info')) {
+          return new Response(
+            JSON.stringify({ is_git: true, branch: 'main', dirty_count: 0, branches: ['main'], worktrees: [] }),
+          )
+        }
+        if (url.includes('/api/v1/workspaces/w1/sessions')) {
+          return new Response(JSON.stringify([]))
+        }
+        if (url.includes('/api/v1/workspaces/w1/extensions')) {
+          return new Response(JSON.stringify([]))
+        }
+        if (url.includes('/api/v1/workspaces/w1/traces')) {
+          return new Response(JSON.stringify({ items: [] }))
+        }
+        if (url.includes('/api/v1/workspaces')) {
+          return new Response(JSON.stringify({ selected: 'w1', items: [ws] }))
+        }
+        if (url.includes('/api/v1/bootstrap')) {
+          return new Response(
+            JSON.stringify({
+              version: '0.4.5',
+              workspace: ws,
+              workspaces: [ws],
+              permission_mode: 'default',
+              providers: [],
+              primary_provider: null,
+              fallback_chain: [],
+              model_ready: false,
+              mcp_status: { total: 0, loaded: 0, failed_servers: [], lazy: 0 },
+              skill_roots: [],
+            }),
+          )
+        }
+        return new Response(JSON.stringify({}))
+      }),
+    )
+
+    render(<App />)
+    await waitFor(() => {
+      expect(screen.getByText('windcode')).toBeInTheDocument()
+      expect(screen.getByText('HARNESS')).toBeInTheDocument()
+    })
+
+    expect(screen.getByRole('button', { name: '新会话' })).toBeInTheDocument()
+    expect(screen.getByText('VS Code 工作台')).toBeInTheDocument()
+    expect(screen.getByText('工作区')).toBeInTheDocument()
+
+    // Switch sub-tabs: 对话 -> 轨迹 -> 上下文
+    fireEvent.click(screen.getByRole('tab', { name: /轨迹/ }))
+    await waitFor(() => {
+      expect(screen.getByText(/运行追踪/)).toBeInTheDocument()
+      expect(screen.getByText(/当前会话暂无活动 Subagent/)).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: /上下文/ }))
+    await waitFor(() => {
+      expect(screen.getByText('上下文窗口占用')).toBeInTheDocument()
+      expect(screen.getByText('本会话产物与关联文件')).toBeInTheDocument()
+    })
+
+    // Open unified settings modal and visit 工作台 section
+    fireEvent.click(screen.getByText('更多 / 设置'))
+    const dialog = await screen.findByRole('dialog', { name: 'Windcode 设置' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '工作台' }))
+    expect(within(dialog).getByText('Git 对比样式')).toBeInTheDocument()
   })
 })
