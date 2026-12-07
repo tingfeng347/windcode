@@ -158,12 +158,17 @@ export function Composer({
   const [sendMode, setSendMode] = useState<'steer' | 'queue'>('steer')
   const [fileMatches, setFileMatches] = useState<Array<{ name: string; path: string }>>([])
   const [activeIdx, setActiveIdx] = useState(0)
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false)
 
   const trigger = useMemo(() => detectTrigger(prompt), [prompt])
   const telemetry = useMemo(
     () => computeTelemetry(contextUsage, turnsCount, stepsCount, latestTrace),
     [contextUsage, turnsCount, stepsCount, latestTrace],
   )
+
+  useEffect(() => {
+    setSuggestionsDismissed(false)
+  }, [prompt])
 
   useEffect(() => {
     if (!plusOpen && !modelOpen && !permOpen) return
@@ -250,6 +255,12 @@ export function Composer({
         : trigger.kind === 'skill'
           ? skillMatches.length
           : 0
+  const safeActiveIdx = suggestionsCount > 0 ? Math.min(activeIdx, suggestionsCount - 1) : 0
+  const suggestionsVisible = suggestionsCount > 0 && !suggestionsDismissed
+
+  useEffect(() => {
+    setActiveIdx(0)
+  }, [trigger.kind, trigger.query])
 
   const applySuggestion = (idx: number) => {
     if (trigger.kind === 'command' && commandMatches[idx]) {
@@ -277,7 +288,7 @@ export function Composer({
   return (
     <footer className="dsh-composer-root">
       <div ref={rootRef} className="dsh-composer-inner">
-        {suggestionsCount > 0 && (
+        {suggestionsVisible && (
           <div
             className="dsh-composer-popover right-0 left-0 max-h-60 overflow-y-auto"
             role="listbox"
@@ -289,7 +300,7 @@ export function Composer({
                   type="button"
                   onClick={() => applySuggestion(idx)}
                   className={`dsh-composer-menu-item ${
-                    idx === activeIdx ? 'is-selected' : ''
+                    idx === safeActiveIdx ? 'is-selected' : ''
                   }`}
                 >
                   <code className="font-mono font-medium">/{cmd.name}</code>
@@ -306,7 +317,7 @@ export function Composer({
                   type="button"
                   onClick={() => applySuggestion(idx)}
                   className={`dsh-composer-menu-item justify-start ${
-                    idx === activeIdx ? 'is-selected' : ''
+                    idx === safeActiveIdx ? 'is-selected' : ''
                   }`}
                 >
                   <FileText size={13} className="shrink-0 opacity-70" />
@@ -321,7 +332,7 @@ export function Composer({
                   type="button"
                   onClick={() => applySuggestion(idx)}
                   className={`dsh-composer-menu-item ${
-                    idx === activeIdx ? 'is-selected' : ''
+                    idx === safeActiveIdx ? 'is-selected' : ''
                   }`}
                 >
                   <span className="inline-flex items-center gap-1.5 font-mono font-medium">
@@ -342,23 +353,46 @@ export function Composer({
             value={prompt}
             onChange={e => onPromptChange(e.target.value)}
             onKeyDown={e => {
-              if (suggestionsCount > 0) {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
+
+              if (suggestionsVisible) {
                 if (e.key === 'ArrowDown') {
                   e.preventDefault()
-                  setActiveIdx(i => (i + 1) % suggestionsCount)
+                  setActiveIdx((safeActiveIdx + 1) % suggestionsCount)
                   return
                 }
                 if (e.key === 'ArrowUp') {
                   e.preventDefault()
-                  setActiveIdx(i => (i - 1 + suggestionsCount) % suggestionsCount)
+                  setActiveIdx((safeActiveIdx - 1 + suggestionsCount) % suggestionsCount)
+                  return
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setSuggestionsDismissed(true)
                   return
                 }
                 if (e.key === 'Tab') {
                   e.preventDefault()
-                  applySuggestion(activeIdx)
+                  applySuggestion(safeActiveIdx)
                   return
                 }
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  if (trigger.kind === 'file' || trigger.kind === 'skill') {
+                    e.preventDefault()
+                    applySuggestion(safeActiveIdx)
+                    return
+                  }
+                  if (trigger.kind === 'command') {
+                    const selected = commandMatches[safeActiveIdx]
+                    if (selected && selected.name !== trigger.query) {
+                      e.preventDefault()
+                      applySuggestion(safeActiveIdx)
+                      return
+                    }
+                  }
+                }
               }
+
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
                 if (prompt.trim() && modelReady) {
