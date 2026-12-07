@@ -1,6 +1,7 @@
 packages:
   - web
   - desktop
+  - workbench-host
 onlyBuiltDependencies:
   - esbuild
   - electron

@@ -27,7 +27,10 @@
     "desktop:dev": "pnpm --dir desktop dev",
     "desktop:build": "pnpm --dir desktop build",
     "desktop:package": "pnpm --dir desktop package",
-    "desktop:test": "pnpm --dir desktop test"
+    "desktop:test": "pnpm --dir desktop test",
+    "workbench:typecheck": "pnpm --dir workbench-host typecheck",
+    "workbench:build": "pnpm --dir workbench-host build",
+    "workbench:test": "pnpm --dir workbench-host test"
   },
   "repository": {
     "type": "git",

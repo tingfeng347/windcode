@@ -15,6 +15,7 @@ node_modules/
 *.tgz
 desktop/electron-dist/
 desktop/release/
+workbench-host/dist/
 
 # Local development tools
 .codegraph/
