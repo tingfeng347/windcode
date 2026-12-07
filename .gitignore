@@ -13,6 +13,8 @@ wheels/
 # Node-generated files
 node_modules/
 *.tgz
+desktop/electron-dist/
+desktop/release/
 
 # Local development tools
 .codegraph/

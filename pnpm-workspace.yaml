@@ -1,2 +1,6 @@
 packages:
   - web
+  - desktop
+onlyBuiltDependencies:
+  - esbuild
+  - electron

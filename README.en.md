@@ -153,26 +153,29 @@ uv sync --frozen --all-groups
 uv run windcode /path/to/project
 ```
 
-### Web workspace
+### Web workbench & Harness Server
 
-Windcode ships a browser-based workspace alongside the TUI, suited to desktop or remote use. The
-interface defaults to Chinese with light/dark theme that follows the system, and supports sessions,
-streaming runs, approvals, permission switching, Provider / plugin / Skill / MCP management, and
-adding or removing workspaces from the sidebar.
+Windcode ships a redesigned browser workbench and headless Harness Server alongside the TUI, featuring 6 curated themes (`system` auto-follow, `white`, `paper`, `celadon`, `ink`, `midnight`, `graphite`), a 6-in-1 right workbench (**Changes**, **Files**, **Terminal**, **Preview**, **Agents**, **Traces**), Plan Mode approval, mid-turn steering, `Cmd+K` search, and optional Remote/LAN Token authentication.
 
 #### From an install
 
 ```bash
+# Launch Web workbench on loopback (http://127.0.0.1:8765)
 windcode web /path/to/project
+
+# Run headless Harness Server (optional LAN/Remote mode with --remote / --pair)
+windcode server /path/to/project --host 0.0.0.0 --port 8765 --remote
+windcode server --pair
+
+# Single-shot headless run with structured NDJSON events
+windcode run "Inspect tests" --workspace /path/to/project --json
 ```
 
-It opens at `http://127.0.0.1:8765` by default. Use `--port` to select another port and
-`--no-open` to disable automatic browser launch. The server only binds to a loopback address.
+Use `--port` to select another port and `--no-open` to disable automatic browser launch. Without `--remote`, the server strictly restricts API/WebSocket access to direct loopback connections.
 
 #### From source (full-stack dev)
 
-The repo root is a pnpm workspace (`pnpm-workspace.yaml` includes `web/`). Frontend sources live in
-`web/` and build into `src/windcode/web/static/`, served directly by the Python backend.
+The repo root is a pnpm workspace (`pnpm-workspace.yaml` includes `web/` and `desktop/`). Frontend sources live in `web/` and build into `src/windcode/web/static/`, served directly by the Python backend.
 
 ```bash
 # Install dependencies
@@ -193,44 +196,32 @@ pnpm web:test
 (`127.0.0.1:5173`) together; Vite proxies `/api` and WebSocket traffic to the backend, so open
 `http://127.0.0.1:5173` for hot-reloading frontend edits without restarting the backend.
 
-Frontend stack: React 18 + TypeScript + Vite, CSS Modules for styling, lucide-react for icons,
-react-markdown + remark-gfm for Markdown rendering.
+Frontend stack: React 18 + TypeScript + Tailwind CSS v4 + Zustand + Vite, Shiki for code highlighting, xterm.js for embedded PTY terminal, marked + KaTeX + Mermaid for rich Markdown rendering, and lucide-react for icons.
 
 #### Data and security
 
 Project settings are written atomically through the SDK to `.windcode/config.toml`. API keys are
 stored only in the Windcode credential store, are never returned as plaintext, and are not saved
-in the Web workspace registry. The workspace registry itself lives at `workspaces.json` under the
-user storage root; removing a workspace only deletes the registry entry and session index, never
-the project directory on disk.
+in the Web workspace registry. Remote/LAN access tokens are hashed (SHA-256) in `remote_auth.json` with 5-minute single-use pairing codes and 30-second WebSocket tickets. Removing a workspace only deletes the registry entry and session index, never the project directory on disk.
 
-### Desktop application
+### Desktop application (Electron)
 
-Windcode can also run as a native desktop window, reusing the same frontend and backend as the Web
-workspace. The desktop shell renders through the system WebView, so no extra browser is needed:
+Windcode ships a cross-platform Electron desktop shell under `desktop/` that reuses the same Web workbench and automatically discovers your local `windcode` / `uv` Python sidecar (without bundling a heavy Python runtime):
 
 ```bash
-# Launch the desktop window
+# Launch via Python CLI (auto-discovers packaged app or desktop/ workspace)
 uv run windcode desktop /path/to/project
+
+# Or launch Electron dev mode directly (Vite HMR + Python sidecar)
+pnpm desktop:dev
+
+# Run desktop unit tests / build / package installers (DMG / NSIS / AppImage)
+pnpm desktop:test
+pnpm desktop:build
+pnpm desktop:package
 ```
 
-`windcode desktop` starts the Web service on a random free loopback port and opens a native window
-hosting the frontend. The service shuts down automatically when the window closes. `--width` and
-`--height` set the initial window size.
-
-The desktop shell uses a platform-adaptive strategy with no bundled Chromium:
-
-- **Linux**: auto-detects the system `python3` + `gi` + `WebKit2` bindings and launches a
-  WebKitGTK window via a subprocess. Only requires system packages `python-gobject` and
-  `webkit2gtk` (on Arch: `python-gobject` + `webkit2gtk-4.1`) — no extra Python dependencies,
-  ~5x less memory than a Chromium-based shell.
-- **Windows / macOS**: uses `pywebview` (optional dependency) to reuse the system EdgeChromium /
-  WebKit runtime. Install with `uv sync --extra desktop --all-groups` or
-  `pip install "windcode[desktop]"`.
-- **Linux fallback** (no WebKitGTK): install `windcode[desktop]` to use the `pywebview`
-  Qt WebEngine backend.
-
-For single-file distribution, layer PyInstaller freezing on top of this.
+`desktop/` manages sidecar lifecycle (`/health` polling, log ring buffer, clean `SIGTERM` shutdown on exit), exposes native directory picker / external link helpers via `window.desktopHost`, and enables `<webview>` preview inside the workbench.
 
 ### Container image
 

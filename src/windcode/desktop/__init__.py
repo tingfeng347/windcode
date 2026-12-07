@@ -1,13 +1,12 @@
-"""Windcode desktop application entry point.
+"""Windcode Electron desktop application launcher.
 
-:func:`launch_desktop` starts the existing Web service on a loopback port and
-opens a native system window via ``pywebview`` to host the frontend. The desktop
-shell only owns window lifecycle; all business logic reuses the ASGI app and
-static assets from :mod:`windcode.web`.
+:func:`launch_desktop` locates either the packaged Electron desktop binary or
+the workspace ``desktop/`` Electron app and spawns it bound to the requested
+project directory.
 """
 
 from __future__ import annotations
 
-from windcode.desktop.launcher import launch_desktop
+from windcode.desktop.electron import find_desktop_launcher, launch_desktop
 
-__all__ = ["launch_desktop"]
+__all__ = ["find_desktop_launcher", "launch_desktop"]
