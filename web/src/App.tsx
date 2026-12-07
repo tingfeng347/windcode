@@ -7,14 +7,17 @@ import {
 } from '@/api/websocket'
 import { RemoteLoginGate } from '@/components/auth/RemoteLoginGate'
 import { Composer } from '@/components/chat/Composer'
+import { ContextTab } from '@/components/chat/ContextTab'
+import { DshConversationHeader } from '@/components/chat/DshConversationHeader'
 import { MessageList } from '@/components/chat/MessageList'
 import { Sidebar } from '@/components/layout/Sidebar'
-import { TabBar } from '@/components/layout/TabBar'
 import { ToastContainer } from '@/components/layout/ToastContainer'
 import { CommandPalette } from '@/components/search/CommandPalette'
 import { SettingsModal } from '@/components/settings/SettingsModal'
 import { VscodeWorkbenchShell } from '@/components/ide/VscodeWorkbenchShell'
 import { WorkspaceSwitcherModal } from '@/components/ide/WorkspaceSwitcherModal'
+import { AgentsTab } from '@/components/workbench/AgentsTab'
+import { TracesTab } from '@/components/workbench/TracesTab'
 import { WorkbenchDrawer } from '@/components/workbench/WorkbenchDrawer'
 import { getDesktopHost } from '@/lib/desktopHost'
 import type { EventEnvelope } from '@/lib/transcript'
@@ -43,12 +46,15 @@ export function App() {
   const [bootstrapped, setBootstrapped] = useState(false)
 
   const layoutMode = useUIStore(s => s.layoutMode)
+  const setLayoutMode = useUIStore(s => s.setLayoutMode)
+  const dshSubTab = useUIStore(s => s.dshSubTab)
   const toggleLayoutMode = useUIStore(s => s.toggleLayoutMode)
   const sidebarOpen = useUIStore(s => s.sidebarOpen)
   const syncSystemTheme = useUIStore(s => s.syncSystemTheme)
   const openSettings = useUIStore(s => s.openSettings)
   const pushToast = useUIStore(s => s.pushToast)
   const resetIdeTabs = useIdeStore(s => s.resetWorkspaceTabs)
+  const openIdeFileTab = useIdeStore(s => s.openFileTab)
   const toggleIdeChat = useIdeStore(s => s.toggleChat)
   const toggleIdeBottomPanel = useIdeStore(s => s.toggleBottomPanel)
   const selectIdeView = useIdeStore(s => s.selectView)
@@ -105,7 +111,9 @@ export function App() {
   const rewindToRecord = useChatStore(s => s.rewindToRecord)
 
   const extensions = useSettingsStore(s => s.extensions)
+  const traces = useSettingsStore(s => s.traces)
   const fetchExtensions = useSettingsStore(s => s.fetchExtensions)
+  const fetchTraces = useSettingsStore(s => s.fetchTraces)
 
   const pairParam = useMemo(() => {
     if (typeof window === 'undefined') return ''
@@ -155,7 +163,8 @@ export function App() {
     ensureWorkspaceTab(workspace.id)
     void fetchSessions(workspace.id)
     void fetchExtensions(workspace.id).catch(() => {})
-  }, [workspace, resetIdeTabs, ensureWorkspaceTab, fetchSessions, fetchExtensions])
+    void fetchTraces(workspace.id).catch(() => {})
+  }, [workspace, resetIdeTabs, ensureWorkspaceTab, fetchSessions, fetchExtensions, fetchTraces])
 
   // Global workbench shortcuts (Shift+Cmd/Ctrl+V mode switch, Ctrl/Cmd+Alt+B chat, Ctrl+` terminal)
   useEffect(() => {
@@ -201,6 +210,23 @@ export function App() {
   const contextUsage = currentSlice?.contextUsage ?? null
   const queuedPrompts = currentSlice?.queuedPrompts ?? []
   const subagents = currentSlice?.subagents ?? []
+  const latestTrace = useMemo(() => {
+    if (activeSessionId) {
+      const matched = traces.find(t => t.session_id === activeSessionId)
+      if (matched) return matched
+    }
+    return traces[0] ?? null
+  }, [traces, activeSessionId])
+  const latestTraceTokens = latestTrace?.usage
+    ? (latestTrace.usage.input_tokens ?? 0) + (latestTrace.usage.output_tokens ?? 0)
+    : null
+  const handleOpenFileInWorkbench = useCallback(
+    (filePath: string) => {
+      openIdeFileTab(filePath)
+      setLayoutMode('vscode')
+    },
+    [openIdeFileTab, setLayoutMode],
+  )
 
   // Load historical session records when opening an uncached session tab
   useEffect(() => {
@@ -589,53 +615,82 @@ export function App() {
             />
           )}
 
-          <main className="flex min-w-0 flex-1 flex-col">
-            <TabBar
+          <main className="flex min-w-0 flex-1 flex-col bg-[var(--dsw-alias-bg-base)]">
+            <DshConversationHeader
               tabs={workspaceTabs}
               activeTabId={activeTab?.id ?? null}
+              sessionTitle={activeTab?.title ?? '新会话'}
               statusBySession={statusBySession}
+              permissionMode={permissionMode}
               gitInfo={gitInfo}
               contextUsage={contextUsage}
-              canCompact={Boolean(workspace && activeRunId)}
+              subagents={subagents}
               connected={connected}
               onActivateTab={activateTab}
               onCloseTab={closeTab}
               onNewTab={() => workspace && newDraftTab(workspace.id)}
-              onCompact={handleCompactRun}
+              onPermissionChange={mode => void handlePermissionChange(mode)}
             />
 
-            <MessageList
-              hasWorkspace={Boolean(workspace)}
-              items={items}
-              activeRunId={activeRunId}
-              queuedPrompts={queuedPrompts}
-              onAddWorkspace={async p => {
-                await addWorkspace(p)
-              }}
-              onSuggestion={text => setPrompt(text)}
-              onApproval={handleApproval}
-              onQuestions={handleQuestions}
-              onPlanDecision={handlePlanDecision}
-              onRewind={handleRewind}
-            />
+            {dshSubTab === 'chat' && (
+              <>
+                <MessageList
+                  hasWorkspace={Boolean(workspace)}
+                  items={items}
+                  activeRunId={activeRunId}
+                  queuedPrompts={queuedPrompts}
+                  latestTraceTokens={latestTraceTokens}
+                  onAddWorkspace={async p => {
+                    await addWorkspace(p)
+                  }}
+                  onSuggestion={text => setPrompt(text)}
+                  onApproval={handleApproval}
+                  onQuestions={handleQuestions}
+                  onPlanDecision={handlePlanDecision}
+                  onRewind={handleRewind}
+                  onOpenFile={handleOpenFileInWorkbench}
+                />
 
-            {workspace && (
-              <Composer
-                workspaceId={workspace.id}
-                prompt={prompt}
-                onPromptChange={setPrompt}
-                commands={commands}
-                skills={extensions}
-                model={selectedModel}
-                onModelChange={setSelectedModel}
-                providers={bootstrap?.providers ?? []}
-                permission={permissionMode}
-                onPermissionChange={mode => void handlePermissionChange(mode)}
-                modelReady={bootstrap?.model_ready ?? false}
+                {workspace && (
+                  <Composer
+                    workspaceId={workspace.id}
+                    prompt={prompt}
+                    onPromptChange={setPrompt}
+                    commands={commands}
+                    skills={extensions}
+                    model={selectedModel}
+                    onModelChange={setSelectedModel}
+                    providers={bootstrap?.providers ?? []}
+                    permission={permissionMode}
+                    onPermissionChange={mode => void handlePermissionChange(mode)}
+                    modelReady={bootstrap?.model_ready ?? false}
+                    activeRunId={activeRunId}
+                    error={wsError}
+                    onSend={mode => void handleSend(mode)}
+                    onCancelRun={handleCancelRun}
+                  />
+                )}
+              </>
+            )}
+
+            {dshSubTab === 'trajectory' && workspace && (
+              <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[var(--dsw-alias-border-l1)] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+                <div className="min-h-0 overflow-hidden">
+                  <TracesTab workspaceId={workspace.id} />
+                </div>
+                <div className="min-h-0 overflow-hidden">
+                  <AgentsTab workspaceId={workspace.id} runId={activeRunId} subagents={subagents} />
+                </div>
+              </div>
+            )}
+
+            {dshSubTab === 'context' && (
+              <ContextTab
+                contextUsage={contextUsage}
+                items={items}
                 activeRunId={activeRunId}
-                error={wsError}
-                onSend={mode => void handleSend(mode)}
-                onCancelRun={handleCancelRun}
+                onCompact={handleCompactRun}
+                onOpenFile={handleOpenFileInWorkbench}
               />
             )}
           </main>

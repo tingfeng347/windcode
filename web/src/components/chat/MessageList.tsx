@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { MarkdownRenderer } from '@/components/markdown/MarkdownRenderer'
 import { getDesktopHost } from '@/lib/desktopHost'
+import { formatTokens } from '@/lib/format'
 import { groupTranscriptItems } from '@/lib/transcript'
 import type { PermissionMode, QueuedPrompt, TranscriptItem } from '@/types'
 import { ActivityGroup } from './ActivityGroup'
@@ -25,6 +26,7 @@ interface MessageListProps {
   items: TranscriptItem[]
   activeRunId: string | null
   queuedPrompts: QueuedPrompt[]
+  latestTraceTokens?: number | null
   onAddWorkspace: (path: string) => Promise<void>
   onSuggestion: (prompt: string) => void
   onApproval: (requestId: string, decision: string) => void
@@ -36,6 +38,7 @@ interface MessageListProps {
     feedback?: string,
   ) => void
   onRewind: (recordId: string) => void
+  onOpenFile?: (path: string, line?: number) => void
 }
 
 const SUGGESTIONS: Array<[string, typeof Code2, string, string]> = [
@@ -125,20 +128,35 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
+function formatMsgTime(iso?: string): string | null {
+  if (!iso) return null
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
 export function MessageList({
   hasWorkspace,
   items,
   activeRunId,
   queuedPrompts,
+  latestTraceTokens,
   onAddWorkspace,
   onSuggestion,
   onApproval,
   onQuestions,
   onPlanDecision,
   onRewind,
+  onOpenFile,
 }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const displayItems = useMemo(() => groupTranscriptItems(items), [items])
+  const lastAssistantId = useMemo(() => {
+    for (let i = displayItems.length - 1; i >= 0; i -= 1) {
+      if (displayItems[i].type === 'assistant') return displayItems[i].id
+    }
+    return null
+  }, [displayItems])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end' })
@@ -186,12 +204,14 @@ export function MessageList({
 
         {displayItems.map(item => {
           if (item.type === 'user') {
+            const msgTime = formatMsgTime(item.createdAt)
             return (
               <div key={item.id} className="group flex flex-col items-end">
-                <div className="max-w-[85%] rounded-2xl rounded-tr-sm border border-[var(--border-subtle)] bg-[var(--bubble-user-bg)] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-[var(--text-primary)]">
+                <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-[var(--dsw-specific-bubble)] px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-[var(--dsw-alias-label-primary)]">
                   {item.text}
                 </div>
-                <div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--dsw-alias-label-tertiary)] opacity-0 transition-opacity group-hover:opacity-100">
+                  {msgTime && <span className="tabular-nums">{msgTime}</span>}
                   <CopyButton text={item.text} />
                   {item.recordId && !activeRunId && (
                     <button
@@ -209,19 +229,30 @@ export function MessageList({
           }
 
           if (item.type === 'assistant') {
+            const msgTime = formatMsgTime(item.createdAt)
+            const showTok =
+              item.id === lastAssistantId &&
+              typeof latestTraceTokens === 'number' &&
+              latestTraceTokens > 0
             return (
               <article key={item.id} className="group flex items-start gap-3">
-                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-elevated)] shadow-[var(--shadow-sm)]">
+                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-layer-1)]">
                   <img src="/windcode-neon-wind-core.svg" alt="W" className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <MarkdownRenderer content={item.text} />
+                  <MarkdownRenderer content={item.text} onOpenFile={onOpenFile} />
                   {item.streaming && activeRunId && (
                     <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse rounded-sm bg-[var(--accent)] align-middle" />
                   )}
                   {!item.streaming && (
-                    <div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                    <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--dsw-alias-label-tertiary)] opacity-0 transition-opacity group-hover:opacity-100">
                       <CopyButton text={item.text} />
+                      {showTok && (
+                        <span className="rounded-md bg-[var(--dsw-alias-bg-module-platform)] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums">
+                          {formatTokens(latestTraceTokens!)} tok
+                        </span>
+                      )}
+                      {msgTime && <span className="tabular-nums">{msgTime}</span>}
                       {item.recordId && !activeRunId && (
                         <button
                           type="button"
