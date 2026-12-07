@@ -1,41 +1,43 @@
+import { Fragment, useState } from 'react'
 import {
   Activity,
   Bot,
   FileDiff,
-  FolderTree,
-  Globe,
+  Folder,
   Maximize2,
   Minimize2,
+  PanelRightClose,
   Terminal,
-  X,
 } from 'lucide-react'
+import { getDesktopHost } from '@/lib/desktopHost'
 import { useWorkbenchStore, type WorkbenchTabId } from '@/stores/workbenchStore'
 import type { SubagentSnapshot } from '@/types'
 import { AgentsTab } from './AgentsTab'
 import { ChangesTab } from './ChangesTab'
 import { FilesTab } from './FilesTab'
-import { PreviewTab } from './PreviewTab'
 import { TerminalTab } from './TerminalTab'
 import { TracesTab } from './TracesTab'
+import './workbench-drawer.css'
 
 interface WorkbenchDrawerProps {
   workspaceId: string
+  workspacePath?: string
   runId: string | null
   subagents: SubagentSnapshot[]
   onMentionFile: (path: string) => void
 }
 
-const TABS: Array<{ id: WorkbenchTabId; label: string; Icon: typeof FileDiff }> = [
-  { id: 'changes', label: 'Changes', Icon: FileDiff },
-  { id: 'files', label: 'Files', Icon: FolderTree },
-  { id: 'terminal', label: 'Terminal', Icon: Terminal },
-  { id: 'preview', label: 'Preview', Icon: Globe },
-  { id: 'agents', label: 'Agents', Icon: Bot },
-  { id: 'traces', label: 'Traces', Icon: Activity },
+const TABS: Array<{ id: WorkbenchTabId; label: string; Icon: typeof Folder }> = [
+  { id: 'files', label: '文件', Icon: Folder },
+  { id: 'changes', label: '变更', Icon: FileDiff },
+  { id: 'terminal', label: '终端', Icon: Terminal },
+  { id: 'agents', label: '子智能体', Icon: Bot },
+  { id: 'traces', label: '追踪', Icon: Activity },
 ]
 
 export function WorkbenchDrawer({
   workspaceId,
+  workspacePath,
   runId,
   subagents,
   onMentionFile,
@@ -49,14 +51,21 @@ export function WorkbenchDrawer({
   const setWidth = useWorkbenchStore(s => s.setWidth)
   const setActiveTab = useWorkbenchStore(s => s.setActiveTab)
 
+  const [resizing, setResizing] = useState(false)
+
   if (!open) return null
+
+  const host = getDesktopHost()
+  const isDarwin = host.isDesktop && host.platform === 'darwin'
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault()
     const startX = e.clientX
     const initial = width
+    setResizing(true)
     const onMove = (ev: MouseEvent) => setWidth(initial + (startX - ev.clientX))
     const onUp = () => {
+      setResizing(false)
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
     }
@@ -67,81 +76,93 @@ export function WorkbenchDrawer({
   return (
     <aside
       style={fullscreen ? undefined : { width }}
-      className={
-        fullscreen
-          ? 'fixed inset-0 flex flex-col bg-[var(--surface-canvas)]'
-          : 'relative flex h-full shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--surface-canvas)]'
-      }
+      className={[
+        'dsh-rpanel',
+        fullscreen ? 'is-fullscreen' : '',
+        isDarwin ? 'is-darwin' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       data-workbench
     >
       {!fullscreen && (
         <div
           onMouseDown={startResize}
-          className="absolute top-0 bottom-0 left-0 w-1 cursor-col-resize transition-colors hover:bg-[var(--accent)]/40"
+          className={`dsh-rpanel-resize ${resizing ? 'is-dragging' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整右侧栏宽度"
         />
       )}
 
-      <div className="flex h-11 shrink-0 items-center justify-between gap-1 border-b border-[var(--border-subtle)] bg-[var(--surface-sidebar)] px-2">
+      <div className="dsh-rpanel-strip electron-drag">
         <div
+          role="tablist"
+          aria-label="工作区面板"
           onWheel={e => {
             if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
               e.currentTarget.scrollLeft += e.deltaY
             }
           }}
-          className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+          className="dsh-rpanel-tabs electron-no-drag"
         >
-          {TABS.map(({ id, label, Icon }) => {
+          {TABS.map(({ id, label, Icon }, index) => {
             const active = activeTab === id
             return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setActiveTab(id)}
-                className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-[11.5px] transition-colors ${
-                  active
-                    ? 'bg-[var(--surface-elevated)] font-medium text-[var(--text-primary)] shadow-[var(--shadow-sm)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Icon size={12} className={active ? 'text-[var(--accent)]' : ''} />
-                <span>{label}</span>
-                {id === 'agents' && subagents.length > 0 && (
-                  <span className="rounded-full bg-[var(--accent-soft)] px-1 text-[10px] text-[var(--accent)]">
-                    {subagents.length}
-                  </span>
-                )}
-              </button>
+              <Fragment key={id}>
+                {index > 0 && <span className="dsh-rpanel-slot" aria-hidden="true" />}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(id)}
+                  className={`dsh-rpanel-tab ${active ? 'is-active' : ''}`}
+                >
+                  <Icon />
+                  <span>{label}</span>
+                  {id === 'agents' && subagents.length > 0 && (
+                    <span className="dsh-rpanel-badge">{subagents.length}</span>
+                  )}
+                </button>
+              </Fragment>
             )
           })}
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="dsh-rpanel-fill" />
+
+        <div className="dsh-rpanel-chrome electron-no-drag">
           <button
             type="button"
             onClick={() => setFullscreen(!fullscreen)}
-            title={fullscreen ? '退出全屏' : '全屏工作台'}
-            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+            title={fullscreen ? '退出全屏' : '全屏展开'}
+            aria-label={fullscreen ? '退出全屏' : '全屏展开'}
+            className="dsh-rpanel-icon-btn"
           >
-            {fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {fullscreen ? <Minimize2 /> : <Maximize2 />}
           </button>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            title="关闭工作台"
-            className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+            title="收起右侧栏"
+            aria-label="收起右侧栏"
+            className="dsh-rpanel-icon-btn"
           >
-            <X size={14} />
+            <PanelRightClose />
           </button>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1">
-        {activeTab === 'changes' && <ChangesTab workspaceId={workspaceId} />}
+      <div className="dsh-rpanel-body">
         {activeTab === 'files' && (
-          <FilesTab workspaceId={workspaceId} onMentionFile={onMentionFile} />
+          <FilesTab
+            workspaceId={workspaceId}
+            workspacePath={workspacePath}
+            onMentionFile={onMentionFile}
+          />
         )}
+        {activeTab === 'changes' && <ChangesTab workspaceId={workspaceId} />}
         {activeTab === 'terminal' && <TerminalTab workspaceId={workspaceId} />}
-        {activeTab === 'preview' && <PreviewTab />}
         {activeTab === 'agents' && (
           <AgentsTab workspaceId={workspaceId} runId={runId} subagents={subagents} />
         )}

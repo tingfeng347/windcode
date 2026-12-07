@@ -741,6 +741,7 @@ export function App() {
           {workspace && (
             <WorkbenchDrawer
               workspaceId={workspace.id}
+              workspacePath={workspace.path}
               runId={activeRunId}
               subagents={subagents}
               onMentionFile={path => {

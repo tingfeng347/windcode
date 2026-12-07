@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-export type WorkbenchTabId = 'changes' | 'files' | 'terminal' | 'preview' | 'agents' | 'traces'
+export type WorkbenchTabId = 'files' | 'changes' | 'terminal' | 'agents' | 'traces'
 
 const WIDTH_KEY = 'windcode.workbench.width'
 
@@ -14,6 +14,13 @@ function readWidth(): number {
   return 480
 }
 
+function normalizeTabId(tab: string): WorkbenchTabId {
+  if (tab === 'files' || tab === 'changes' || tab === 'terminal' || tab === 'agents' || tab === 'traces') {
+    return tab
+  }
+  return 'files'
+}
+
 interface WorkbenchState {
   open: boolean
   fullscreen: boolean
@@ -21,7 +28,6 @@ interface WorkbenchState {
   activeTab: WorkbenchTabId
   selectedDiffPath: string | null
   selectedFilePath: string | null
-  previewUrl: string
   setOpen: (open: boolean) => void
   toggleOpen: () => void
   setFullscreen: (full: boolean) => void
@@ -29,17 +35,16 @@ interface WorkbenchState {
   setActiveTab: (tab: WorkbenchTabId) => void
   openDiffFile: (path: string) => void
   openPreviewFile: (path: string) => void
-  setPreviewUrl: (url: string) => void
+  clearSelectedFile: () => void
 }
 
 export const useWorkbenchStore = create<WorkbenchState>(set => ({
   open: false,
   fullscreen: false,
   width: readWidth(),
-  activeTab: 'changes',
+  activeTab: 'files',
   selectedDiffPath: null,
   selectedFilePath: null,
-  previewUrl: 'http://127.0.0.1:5173',
 
   setOpen(open) {
     set({ open, ...(open ? {} : { fullscreen: false }) })
@@ -64,7 +69,7 @@ export const useWorkbenchStore = create<WorkbenchState>(set => ({
   },
 
   setActiveTab(activeTab) {
-    set({ activeTab, open: true })
+    set({ activeTab: normalizeTabId(activeTab), open: true })
   },
 
   openDiffFile(path) {
@@ -75,7 +80,7 @@ export const useWorkbenchStore = create<WorkbenchState>(set => ({
     set({ open: true, activeTab: 'files', selectedFilePath: path })
   },
 
-  setPreviewUrl(previewUrl) {
-    set({ previewUrl })
+  clearSelectedFile() {
+    set({ selectedFilePath: null })
   },
 }))
