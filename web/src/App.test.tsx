@@ -167,8 +167,8 @@ describe('App shell', () => {
     // Switch sub-tabs: 对话 -> 轨迹 -> 上下文
     fireEvent.click(screen.getByRole('tab', { name: /轨迹/ }))
     await waitFor(() => {
-      expect(screen.getByText(/运行追踪/)).toBeInTheDocument()
-      expect(screen.getByText(/当前会话暂无活动 Subagent/)).toBeInTheDocument()
+      expect(screen.getByRole('toolbar', { name: '轨迹工具栏' })).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: '轨迹时间线' })).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByRole('tab', { name: /上下文/ }))

@@ -10,14 +10,13 @@ import { Composer } from '@/components/chat/Composer'
 import { ContextTab } from '@/components/chat/ContextTab'
 import { DshConversationHeader } from '@/components/chat/DshConversationHeader'
 import { MessageList } from '@/components/chat/MessageList'
+import { TrajectoryView } from '@/components/chat/TrajectoryView'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { ToastContainer } from '@/components/layout/ToastContainer'
 import { CommandPalette } from '@/components/search/CommandPalette'
 import { SettingsModal } from '@/components/settings/SettingsModal'
 import { VscodeWorkbenchShell } from '@/components/ide/VscodeWorkbenchShell'
 import { WorkspaceSwitcherModal } from '@/components/ide/WorkspaceSwitcherModal'
-import { AgentsTab } from '@/components/workbench/AgentsTab'
-import { TracesTab } from '@/components/workbench/TracesTab'
 import { WorkbenchDrawer } from '@/components/workbench/WorkbenchDrawer'
 import { getDesktopHost } from '@/lib/desktopHost'
 import type { EventEnvelope } from '@/lib/transcript'
@@ -680,13 +679,16 @@ export function App() {
             )}
 
             {dshSubTab === 'trajectory' && workspace && (
-              <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[var(--dsw-alias-border-l1)] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-                <div className="min-h-0 overflow-hidden">
-                  <TracesTab workspaceId={workspace.id} />
-                </div>
-                <div className="min-h-0 overflow-hidden">
-                  <AgentsTab workspaceId={workspace.id} runId={activeRunId} subagents={subagents} />
-                </div>
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <TrajectoryView
+                  workspaceId={workspace.id}
+                  sessionId={activeSessionId}
+                  items={items}
+                  traces={traces}
+                  subagents={subagents}
+                  activeRunId={activeRunId}
+                  onOpenFile={handleOpenFileInWorkbench}
+                />
               </div>
             )}
 
