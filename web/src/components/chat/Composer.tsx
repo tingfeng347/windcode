@@ -311,9 +311,13 @@ export function Composer({
           </div>
         )}
 
-        <div className="rounded-2xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-specific-input-major)] px-3.5 pt-2.5 pb-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.06)] transition-colors focus-within:border-[var(--dsw-alias-border-selected)]">
+        <div
+          data-composer-card=""
+          className="rounded-2xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-specific-input-major)] px-3.5 pt-2.5 pb-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.06)] transition-colors focus-within:border-[var(--dsw-alias-border-selected)]"
+        >
           <textarea
             ref={textareaRef}
+            data-composer-input=""
             value={prompt}
             onChange={e => onPromptChange(e.target.value)}
             onKeyDown={e => {

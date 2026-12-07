@@ -11,12 +11,12 @@
   --z-nav: 30;
   --z-scrim: 40;
   --z-drawer: 50;
-  --z-dialog: 60;
-  --z-sheet: 65;
-  --z-dropdown: 70;
-  --z-popover: 75;
-  --z-tooltip: 80;
-  --z-toast: 90;
+  --z-dialog: 260;
+  --z-sheet: 265;
+  --z-dropdown: 270;
+  --z-popover: 275;
+  --z-tooltip: 280;
+  --z-toast: 290;
 
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;

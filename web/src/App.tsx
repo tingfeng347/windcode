@@ -16,9 +16,9 @@ import { Sidebar } from '@/components/layout/Sidebar'
 import { ToastContainer } from '@/components/layout/ToastContainer'
 import { CommandPalette } from '@/components/search/CommandPalette'
 import { SettingsModal } from '@/components/settings/SettingsModal'
-import { VscodeWorkbenchShell } from '@/components/ide/VscodeWorkbenchShell'
 import { WorkspaceSwitcherModal } from '@/components/ide/WorkspaceSwitcherModal'
 import { WorkbenchDrawer } from '@/components/workbench/WorkbenchDrawer'
+import { WindcodeWorkbenchOverlay } from '@/workbench/WindcodeWorkbenchOverlay'
 import { getDesktopHost } from '@/lib/desktopHost'
 import type { EventEnvelope } from '@/lib/transcript'
 import { useChatStore } from '@/stores/chatStore'
@@ -54,10 +54,6 @@ export function App() {
   const openSettings = useUIStore(s => s.openSettings)
   const pushToast = useUIStore(s => s.pushToast)
   const resetIdeTabs = useIdeStore(s => s.resetWorkspaceTabs)
-  const openIdeFileTab = useIdeStore(s => s.openFileTab)
-  const toggleIdeChat = useIdeStore(s => s.toggleChat)
-  const toggleIdeBottomPanel = useIdeStore(s => s.toggleBottomPanel)
-  const selectIdeView = useIdeStore(s => s.selectView)
 
   const workspaces = useWorkspaceStore(s => s.workspaces)
   const workspace = useWorkspaceStore(s => s.workspace)
@@ -166,37 +162,39 @@ export function App() {
     void fetchTraces(workspace.id).catch(() => {})
   }, [workspace, resetIdeTabs, ensureWorkspaceTab, fetchSessions, fetchExtensions, fetchTraces])
 
-  // Global workbench shortcuts (Shift+Cmd/Ctrl+V mode switch, Ctrl/Cmd+Alt+B chat, Ctrl+` terminal)
+  // Set macOS desktop top clearance so Workbench titlebar clears traffic lights
+  useEffect(() => {
+    const host = getDesktopHost()
+    if (host.isDesktop && host.platform === 'darwin') {
+      document.documentElement.style.setProperty('--dsh-frame-top-clearance', '38px')
+    }
+  }, [])
+
+  // Accept file / selection references pushed from Workbench Explorer, Editor, Terminal, or Problems
+  useEffect(() => {
+    const onInsert = (event: Event) => {
+      const detail = (event as CustomEvent<{ text?: string }>).detail
+      const text = detail?.text?.trim()
+      if (!text) return
+      event.preventDefault()
+      setPrompt(prev => (prev.trim() ? `${prev.trimEnd()}\n${text} ` : `${text} `))
+    }
+    window.addEventListener('dvw-insert-composer', onInsert)
+    return () => window.removeEventListener('dvw-insert-composer', onInsert)
+  }, [])
+
+  // Global mode switch shortcut (Shift+Cmd/Ctrl+V); native workbench shortcuts are handled inside Workbench.tsx
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const cmdOrCtrl = e.metaKey || e.ctrlKey
       if (cmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'v') {
         e.preventDefault()
         toggleLayoutMode()
-        return
-      }
-      if (layoutMode !== 'vscode') return
-      if (cmdOrCtrl && e.altKey && e.code === 'KeyB') {
-        e.preventDefault()
-        toggleIdeChat()
-        return
-      }
-      if (e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Backquote') {
-        e.preventDefault()
-        toggleIdeBottomPanel('terminal')
-        return
-      }
-      if (cmdOrCtrl && e.shiftKey && e.code === 'KeyE') {
-        e.preventDefault()
-        selectIdeView('explorer')
-      } else if (cmdOrCtrl && e.shiftKey && e.code === 'KeyG') {
-        e.preventDefault()
-        selectIdeView('git')
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [layoutMode, toggleLayoutMode, toggleIdeChat, toggleIdeBottomPanel, selectIdeView])
+  }, [toggleLayoutMode])
 
   const workspaceTabs = useMemo(
     () => (workspace ? allTabs.filter(t => t.workspaceId === workspace.id) : []),
@@ -230,11 +228,20 @@ export function App() {
     [items],
   )
   const handleOpenFileInWorkbench = useCallback(
-    (filePath: string) => {
-      openIdeFileTab(filePath)
+    (filePath: string, line?: number) => {
+      const wasVscode = useUIStore.getState().layoutMode === 'vscode'
       setLayoutMode('vscode')
+      const dispatchOpen = () =>
+        window.dispatchEvent(
+          new CustomEvent('dvw-open-workspace-path', { detail: { path: filePath, line } }),
+        )
+      if (wasVscode) {
+        dispatchOpen()
+      } else {
+        requestAnimationFrame(() => window.setTimeout(dispatchOpen, 60))
+      }
     },
-    [openIdeFileTab, setLayoutMode],
+    [setLayoutMode],
   )
 
   // Load historical session records when opening an uncached session tab
@@ -557,23 +564,26 @@ export function App() {
   }
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+    <div className="relative flex h-full w-full overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
       {layoutMode === 'vscode' ? (
-        <VscodeWorkbenchShell
+        <WindcodeWorkbenchOverlay
+          visible
+          workspaces={workspaces}
           workspace={workspace}
-          gitInfo={gitInfo}
-          connected={connected}
-          sessionTitle={activeTab?.title ?? '新对话'}
+          sessions={sessions}
+          activeSessionId={activeSessionId}
+          sessionTitle={activeTab?.title ?? '新会话'}
           items={items}
+          traces={traces}
           activeRunId={activeRunId}
           queuedPrompts={queuedPrompts}
           subagents={subagents}
           contextUsage={contextUsage}
+          turnsCount={turnsCount}
+          stepsCount={stepsCount}
+          latestTrace={latestTrace}
           prompt={prompt}
           onPromptChange={setPrompt}
-          onMentionFile={path => {
-            setPrompt(prev => (prev.trim() ? `${prev.trimEnd()} @${path} ` : `@${path} `))
-          }}
           commands={commands}
           skills={extensions}
           selectedModel={selectedModel}
@@ -587,9 +597,11 @@ export function App() {
           onCancelRun={handleCancelRun}
           onCompact={handleCompactRun}
           onNewChat={() => workspace && newDraftTab(workspace.id)}
+          onSelectWorkspace={id => selectWorkspace(id)}
           onAddWorkspace={async p => {
             await addWorkspace(p)
           }}
+          onOpenSession={(wsId, sid, title) => openSessionTab(wsId, sid, title)}
           onSuggestion={text => setPrompt(text)}
           onApproval={handleApproval}
           onQuestions={handleQuestions}

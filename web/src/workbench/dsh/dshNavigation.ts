@@ -82,7 +82,7 @@ export function createWindcodeNavigation(source: WindcodeNavigationSource): DshN
             ? source.sessions.map(session => ({
                 id: `${ws.id}:${session.session_id}`,
                 title: session.summary || '未命名会话',
-                blank: session.turn_count === 0,
+                blank: (session.record_count ?? 0) === 0,
                 active: session.session_id === bareActive,
               }))
             : [],
