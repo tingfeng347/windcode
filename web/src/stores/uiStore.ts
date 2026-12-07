@@ -6,15 +6,13 @@ export type DshSubTab = 'chat' | 'trajectory' | 'context'
 
 export type SettingsSection =
   | 'general'
-  | 'appearance'
   | 'providers'
   | 'workbench'
-  | 'mcp'
   | 'extensions'
   | 'memory'
   | 'remote'
 
-export type LegacySettingsSection = SettingsSection
+export type LegacySettingsSection = SettingsSection | 'appearance' | 'mcp'
 
 export interface ToastMessage {
   id: string
