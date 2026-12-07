@@ -2,9 +2,11 @@ import http from 'node:http'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  createDualEngineProxy,
   LogRingBuffer,
   pickFreePort,
   resolveSidecarCommand,
+  resolveWorkbenchHostCommand,
   waitForHealth,
 } from './sidecar'
 
@@ -139,5 +141,62 @@ describe('pickFreePort & waitForHealth', () => {
         shouldAbort: () => new Error('sidecar crashed'),
       }),
     ).rejects.toThrow('sidecar crashed')
+  })
+})
+
+describe('resolveWorkbenchHostCommand & createDualEngineProxy', () => {
+  it('resolves built workbench-host dist/server.mjs with node when present', () => {
+    const repo = '/tmp/windcode-repo'
+    const resolved = resolveWorkbenchHostCommand({
+      env: {},
+      cwd: repo,
+      whichFn: cmd => (cmd === 'node' ? '/usr/local/bin/node' : null),
+      existsFn: target =>
+        target === path.join(repo, 'pyproject.toml') ||
+        target === path.join(repo, 'src', 'windcode') ||
+        target === path.join(repo, 'workbench-host', 'dist', 'server.mjs'),
+    })
+    expect(resolved).toEqual({
+      command: '/usr/local/bin/node',
+      argsPrefix: [path.join(repo, 'workbench-host', 'dist', 'server.mjs')],
+      cwd: repo,
+    })
+  })
+
+  it('routes /dsh-vscode/* to workbench host and /api/* to python harness', async () => {
+    const harness = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ engine: 'python-harness', url: req.url }))
+    })
+    const workbench = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ engine: 'workbench-host', url: req.url }))
+    })
+    await new Promise<void>(r => harness.listen(0, '127.0.0.1', () => r()))
+    await new Promise<void>(r => workbench.listen(0, '127.0.0.1', () => r()))
+    const hAddr = harness.address()
+    const wAddr = workbench.address()
+    if (!hAddr || typeof hAddr === 'string' || !wAddr || typeof wAddr === 'string') {
+      throw new Error('failed to bind mock upstreams')
+    }
+
+    const proxy = await createDualEngineProxy(hAddr.port, wAddr.port)
+    try {
+      const apiRes = await fetch(`${proxy.url}/api/v1/workspaces`)
+      expect((await apiRes.json()) as { engine: string }).toMatchObject({
+        engine: 'python-harness',
+        url: '/api/v1/workspaces',
+      })
+
+      const wbRes = await fetch(`${proxy.url}/dsh-vscode/api/workspace`)
+      expect((await wbRes.json()) as { engine: string }).toMatchObject({
+        engine: 'workbench-host',
+        url: '/dsh-vscode/api/workspace',
+      })
+    } finally {
+      await proxy.close()
+      await new Promise<void>(r => harness.close(() => r()))
+      await new Promise<void>(r => workbench.close(() => r()))
+    }
   })
 })

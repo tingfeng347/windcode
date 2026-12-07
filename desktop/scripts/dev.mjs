@@ -7,6 +7,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const desktopDir = path.resolve(__dirname, '..')
 const repoRoot = path.resolve(desktopDir, '..')
 
+const pnpmCmd = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
+const wbBuildRes = spawnSync(pnpmCmd, ['--dir', path.join(repoRoot, 'workbench-host'), 'build'], {
+  cwd: repoRoot,
+  stdio: 'inherit',
+})
+if (wbBuildRes.status !== 0) {
+  process.exit(wbBuildRes.status ?? 1)
+}
+
 const buildRes = spawnSync('node', [path.join(__dirname, 'build.mjs')], {
   cwd: desktopDir,
   stdio: 'inherit',
@@ -16,7 +25,6 @@ if (buildRes.status !== 0) {
 }
 
 const devUrl = 'http://127.0.0.1:5173'
-const pnpmCmd = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
 const viteProc = spawn(pnpmCmd, ['--dir', path.join(repoRoot, 'web'), 'dev', '--port', '5173', '--strictPort'], {
   cwd: repoRoot,
   stdio: 'inherit',

@@ -1,5 +1,7 @@
 export interface ServerConnectionInfo {
   serverUrl: string
+  harnessUrl?: string | null
+  workbenchUrl?: string | null
   workspace?: string | null
   token?: string | null
 }

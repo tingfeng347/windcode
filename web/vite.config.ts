@@ -20,11 +20,15 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8765',
+        target: process.env.WINDCODE_HARNESS_URL || 'http://127.0.0.1:8765',
         ws: true,
       },
       '/health': {
-        target: 'http://127.0.0.1:8765',
+        target: process.env.WINDCODE_HARNESS_URL || 'http://127.0.0.1:8765',
+      },
+      '/dsh-vscode': {
+        target: process.env.WINDCODE_WORKBENCH_URL || 'http://127.0.0.1:8766',
+        ws: true,
       },
     },
   },

@@ -36,6 +36,8 @@ export function registerIpcHandlers(
     const info = sidecar.getInfo()
     return {
       serverUrl: info.serverUrl,
+      harnessUrl: info.harnessUrl,
+      workbenchUrl: info.workbenchUrl,
       workspace: info.workspace,
       token: null,
     }
@@ -45,6 +47,8 @@ export function registerIpcHandlers(
     const info = await sidecar.restart()
     return {
       serverUrl: info.serverUrl,
+      harnessUrl: info.harnessUrl,
+      workbenchUrl: info.workbenchUrl,
       workspace: info.workspace,
       token: null,
     }
