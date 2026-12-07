@@ -571,6 +571,9 @@ export function App() {
               sessions={sessions}
               activeSessionId={activeSessionId}
               sessionQuery={sessionQuery}
+              selectedModel={selectedModel}
+              modelReady={bootstrap?.model_ready ?? false}
+              connected={connected}
               onSessionQueryChange={setSessionQuery}
               onSelectWorkspace={id => void selectWorkspace(id)}
               onAddWorkspace={async p => {
