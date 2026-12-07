@@ -9,6 +9,7 @@ import type { Duplex } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { spawn } from 'node:child_process'
 import chokidar from 'chokidar'
+import { getIconForFile, getIconForFolder, getIconForOpenFolder } from 'vscode-icons-js'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { DirectoryPickerLike, HostContext, WorkspaceRegistryLike } from './host/context.ts'
 import type { LlmRuntime } from './host/llm-types.ts'
@@ -631,6 +632,29 @@ export function apply(ctx: HostContext): void {
 
   registerIconPrefix('/dsh-vscode/file-icons')
   registerIconPrefix('/dsh-vscode/icons')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/dsh-vscode/icon',
+    handler: async (req, res) => {
+      if (!(await authorizeAsync(req, res, ctx.connection))) return
+      try {
+        const search = new URL(req.url ?? '/', 'http://dsh.local').searchParams
+        const entryName = search.get('name')
+        if (!entryName) throw new WorkbenchError('bad-request', 'name is required')
+        const kind = search.get('kind')
+        const iconFile = kind === 'dir-open'
+          ? (getIconForOpenFolder(entryName) ?? 'default_folder_opened.svg')
+          : kind === 'dir'
+            ? (getIconForFolder(entryName) ?? 'default_folder.svg')
+            : (getIconForFile(entryName) ?? 'default_file.svg')
+        const asset = fileIconAsset(iconFile)
+        res.writeHead(200, { 'content-type': asset.type, 'cache-control': 'public, max-age=31536000, immutable' })
+        res.end(await readFile(asset.path))
+      } catch (error) { sendError(res, error) }
+    },
+    auth: 'required',
+  }), 'windcode-workbench-host: file icon resolver')
 
   const registerPdfWorker = (path: string) =>
     ctx.effect(() => ctx.webServer.register({
