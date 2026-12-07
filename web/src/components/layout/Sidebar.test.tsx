@@ -128,4 +128,38 @@ describe('Sidebar', () => {
     const delRunning = screen.getByRole('button', { name: '删除会话 运行中任务' })
     expect(delRunning).toBeDisabled()
   })
+
+  it('renders remove button per workspace without triggering workspace selection', () => {
+    delete window.desktopHost
+    const onSelectWorkspace = vi.fn()
+    const onDeleteWorkspace = vi.fn()
+
+    render(
+      <Sidebar
+        workspaces={[
+          { id: 'w1', name: 'windcode', path: '/tmp/windcode' },
+          { id: 'w2', name: 'project', path: '/tmp/pytest-project' },
+        ]}
+        workspace={{ id: 'w1', name: 'windcode', path: '/tmp/windcode' }}
+        gitInfo={null}
+        sessions={[]}
+        activeSessionId={null}
+        sessionQuery=""
+        onSessionQueryChange={vi.fn()}
+        onSelectWorkspace={onSelectWorkspace}
+        onAddWorkspace={vi.fn(async () => undefined)}
+        onDeleteWorkspace={onDeleteWorkspace}
+        onCreateWorktree={vi.fn(async () => undefined)}
+        onNewChat={vi.fn()}
+        onOpenSession={vi.fn()}
+        onClearHistory={vi.fn()}
+      />,
+    )
+
+    const removeBtn = screen.getByRole('button', { name: '移除工作区 project' })
+    fireEvent.click(removeBtn)
+    expect(onDeleteWorkspace).toHaveBeenCalledTimes(1)
+    expect(onDeleteWorkspace).toHaveBeenCalledWith(expect.objectContaining({ id: 'w2', name: 'project' }))
+    expect(onSelectWorkspace).not.toHaveBeenCalled()
+  })
 })

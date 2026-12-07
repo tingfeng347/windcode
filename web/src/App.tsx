@@ -28,7 +28,13 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { useTabStore } from '@/stores/tabStore'
 import { useUIStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
-import type { PermissionMode, SessionMeta, SessionStateSnapshot, TranscriptItem } from '@/types'
+import type {
+  PermissionMode,
+  SessionMeta,
+  SessionStateSnapshot,
+  TranscriptItem,
+  Workspace,
+} from '@/types'
 
 const COMMAND_BLOCKLIST_WHILE_RUNNING = new Set([
   'new',
@@ -69,6 +75,7 @@ export function App() {
   const refreshGitInfo = useWorkspaceStore(s => s.refreshGitInfo)
   const addWorkspace = useWorkspaceStore(s => s.addWorkspace)
   const selectWorkspace = useWorkspaceStore(s => s.selectWorkspace)
+  const deleteWorkspace = useWorkspaceStore(s => s.deleteWorkspace)
   const createWorktreeWorkspace = useWorkspaceStore(s => s.createWorktreeWorkspace)
   const setSelectedModel = useWorkspaceStore(s => s.setSelectedModel)
   const setPermissionMode = useWorkspaceStore(s => s.setPermissionMode)
@@ -487,6 +494,16 @@ export function App() {
     }
   }
 
+  const handleDeleteWorkspace = async (target: Workspace) => {
+    if (!window.confirm(`确定从列表中移除工作区“${target.name}”吗？（不会删除本地目录文件）`)) return
+    try {
+      await deleteWorkspace(target.id)
+      pushToast(`已移除工作区 ${target.name}`, 'success')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error')
+    }
+  }
+
   const handlePermissionChange = async (mode: PermissionMode) => {
     setPermissionMode(mode)
     if (workspace && activeRunId) {
@@ -641,6 +658,7 @@ export function App() {
               onAddWorkspace={async p => {
                 await addWorkspace(p)
               }}
+              onDeleteWorkspace={ws => void handleDeleteWorkspace(ws)}
               onCreateWorktree={async branch => {
                 await createWorktreeWorkspace(branch)
                 pushToast(`已创建隔离 Worktree: ${branch}`, 'success')

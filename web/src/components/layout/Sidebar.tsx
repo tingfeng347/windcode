@@ -37,6 +37,7 @@ interface SidebarProps {
   onSessionQueryChange: (q: string) => void
   onSelectWorkspace: (id: string) => void
   onAddWorkspace: (path: string) => Promise<void>
+  onDeleteWorkspace?: (workspace: Workspace) => void
   onCreateWorktree: (branch: string) => Promise<void>
   onNewChat: () => void
   onOpenSession: (session: SessionMeta) => void
@@ -57,6 +58,7 @@ export function Sidebar({
   onSessionQueryChange,
   onSelectWorkspace,
   onAddWorkspace,
+  onDeleteWorkspace,
   onCreateWorktree,
   onNewChat,
   onOpenSession,
@@ -389,6 +391,20 @@ export function Sidebar({
                     className="grid h-5 w-5 shrink-0 place-items-center rounded text-[var(--dsw-alias-label-tertiary)] opacity-0 group-hover:opacity-100 hover:bg-[var(--dsw-alias-interactive-bg-hover)] hover:text-[var(--dsw-alias-label-primary)]"
                   >
                     <Plus size={12} />
+                  </button>
+                )}
+                {onDeleteWorkspace && (
+                  <button
+                    type="button"
+                    aria-label={`移除工作区 ${ws.name}`}
+                    title="从列表移除工作区（不删除本地文件）"
+                    onClick={e => {
+                      e.stopPropagation()
+                      onDeleteWorkspace(ws)
+                    }}
+                    className="hidden h-5 w-5 shrink-0 place-items-center rounded text-[var(--dsw-alias-label-tertiary)] transition-colors group-hover:grid group-focus-within:grid hover:bg-[var(--dsw-alias-interactive-bg-hover-danger)] hover:text-[var(--dsw-alias-state-error-primary)]"
+                  >
+                    <Trash2 size={12} />
                   </button>
                 )}
               </div>
