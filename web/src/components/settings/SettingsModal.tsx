@@ -294,6 +294,7 @@ export function SettingsModal({ workspaceId, onRefreshBootstrap }: SettingsModal
                 mcpStates={mcpStates}
                 extensions={extensions}
                 onFetchMcp={fetchMcp}
+                onFetchExtensions={fetchExtensions}
                 onProbeMcp={probeMcp}
                 onDeleteMcp={deleteMcp}
                 onToggleExtension={toggleExtension}

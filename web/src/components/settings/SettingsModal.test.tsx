@@ -32,6 +32,134 @@ describe('SettingsModal (DSH unified grouped-row shell)', () => {
             ]),
           )
         }
+        if (url.includes('/skills/catalog')) {
+          const allSkills = [
+            {
+              id: 'frontend-design',
+              title: 'Frontend Design',
+              description: 'Anthropic 官方前端视觉与交互设计 Skill',
+              repo: 'anthropics/skills',
+              branch: 'main',
+              skill_path: 'skills/frontend-design/SKILL.md',
+              repository_url: 'https://github.com/anthropics/skills',
+              source: 'curated',
+              category: 'frontend',
+              tags: ['ui', 'frontend'],
+              installs: null,
+            },
+            {
+              id: 'react-best-practices',
+              title: 'React Best Practices',
+              description: 'Vercel 官方 React 性能优化清单',
+              repo: 'vercel-labs/agent-skills',
+              branch: 'main',
+              skill_path: 'skills/react-best-practices/SKILL.md',
+              repository_url: 'https://github.com/vercel-labs/agent-skills',
+              source: 'curated',
+              category: 'frontend',
+              tags: ['react'],
+              installs: 969254,
+            },
+          ]
+          const qMatch = /[?&]q=([^&]+)/.exec(url)
+          const q = qMatch ? decodeURIComponent(qMatch[1]!).toLowerCase() : ''
+          const items = q
+            ? allSkills.filter(
+                item =>
+                  item.id.includes(q) ||
+                  item.title.toLowerCase().includes(q) ||
+                  item.description.toLowerCase().includes(q),
+              )
+            : allSkills
+          return new Response(
+            JSON.stringify({
+              items,
+              query: q,
+              source: 'all',
+              registry_status: 'ok',
+              registry_error: null,
+            }),
+          )
+        }
+        if (url.includes('/skills/install')) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              name: 'frontend-design',
+              scope: 'project',
+              path: '.windcode/skills/frontend-design/SKILL.md',
+            }),
+          )
+        }
+        if (url.includes('/mcp/catalog')) {
+          const allItems = [
+            {
+              id: 'context7',
+              name: 'io.github.upstash/context7',
+              title: 'Context7',
+              description: '实时拉取最新开源库官方文档与示例',
+              repository_url: 'https://github.com/upstash/context7',
+              source: 'curated',
+              category: 'docs',
+              tags: ['docs'],
+              transport: 'stdio',
+              package_type: 'npm',
+              package_identifier: '@upstash/context7-mcp',
+              command: 'npx',
+              args: ['-y', '@upstash/context7-mcp'],
+              url: null,
+              env_vars: [],
+              headers: [],
+              version: 'latest',
+              needs_configuration: false,
+            },
+            {
+              id: 'github',
+              name: 'com.github/github-mcp-server',
+              title: 'GitHub',
+              description: '官方 GitHub MCP 服务',
+              repository_url: 'https://github.com/github/github-mcp-server',
+              source: 'curated',
+              category: 'git',
+              tags: ['github'],
+              transport: 'stdio',
+              package_type: 'npm',
+              package_identifier: '@modelcontextprotocol/server-github',
+              command: 'npx',
+              args: ['-y', '@modelcontextprotocol/server-github'],
+              url: null,
+              env_vars: [
+                {
+                  name: 'GITHUB_PERSONAL_ACCESS_TOKEN',
+                  description: 'GitHub PAT',
+                  required: true,
+                },
+              ],
+              headers: [],
+              version: 'latest',
+              needs_configuration: true,
+            },
+          ]
+          const qMatch = /[?&]q=([^&]+)/.exec(url)
+          const q = qMatch ? decodeURIComponent(qMatch[1]!).toLowerCase() : ''
+          const items = q
+            ? allItems.filter(
+                item =>
+                  item.id.includes(q) ||
+                  item.title.toLowerCase().includes(q) ||
+                  item.description.toLowerCase().includes(q),
+              )
+            : allItems
+          return new Response(
+            JSON.stringify({
+              items,
+              query: q,
+              source: 'all',
+              registry_status: 'ok',
+              registry_error: null,
+            }),
+          )
+        }
         if (url.includes('/mcp')) {
           return new Response(JSON.stringify({ servers: {}, states: {} }))
         }
@@ -176,6 +304,96 @@ describe('SettingsModal (DSH unified grouped-row shell)', () => {
       const body = JSON.parse(String(putCall?.[1]?.body))
       expect(body.transport).toBe('streamable_http')
       expect(body.url).toBe('https://docs.example.com/mcp')
+    })
+  })
+
+  it('searches open-source MCP catalog, one-click installs, and prefills configurable server', async () => {
+    const fetchMock = vi.mocked(fetch)
+    render(<SettingsModal workspaceId="w1" onRefreshBootstrap={vi.fn(async () => {})} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'MCP 与插件' }))
+    await waitFor(() => {
+      expect(screen.getByText('demo-skill')).toBeInTheDocument()
+    })
+
+    // Switch to open-source catalog tab
+    fireEvent.click(screen.getByRole('tab', { name: '开源 MCP' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Context7')).toBeInTheDocument()
+      expect(screen.getByText('GitHub')).toBeInTheDocument()
+    })
+
+    // One-click install Context7
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    await waitFor(() => {
+      const putCall = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          String(url).includes('/mcp/context7') && init?.method === 'PUT',
+      )
+      expect(putCall).toBeDefined()
+      const body = JSON.parse(String(putCall?.[1]?.body))
+      expect(body.transport).toBe('stdio')
+      expect(body.command).toBe('npx')
+      expect(body.args).toEqual(['-y', '@upstash/context7-mcp'])
+    })
+
+    // Search for github and click 配置并安装
+    const searchInput = screen.getByLabelText('搜索开源 MCP 仓库')
+    fireEvent.change(searchInput, { target: { value: 'github' } })
+    fireEvent.keyDown(searchInput, { key: 'Enter' })
+
+    await waitFor(() => {
+      expect(screen.queryByText('Context7')).not.toBeInTheDocument()
+      expect(screen.getByText('GitHub')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '配置并安装' }))
+
+    // Switches back to configured tab with prefilled form and env var
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('github')).toBeInTheDocument()
+      expect(screen.getAllByDisplayValue('GITHUB_PERSONAL_ACCESS_TOKEN')).toHaveLength(2)
+    })
+  })
+
+  it('searches open-source Skills catalog and one-click installs', async () => {
+    const fetchMock = vi.mocked(fetch)
+    render(<SettingsModal workspaceId="w1" onRefreshBootstrap={vi.fn(async () => {})} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'MCP 与插件' }))
+    await waitFor(() => {
+      expect(screen.getByText('demo-skill')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('tab', { name: '开源 Skills' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Frontend Design')).toBeInTheDocument()
+      expect(screen.getByText('React Best Practices')).toBeInTheDocument()
+    })
+
+    const searchInput = screen.getByLabelText('搜索开源 Skills')
+    fireEvent.change(searchInput, { target: { value: 'frontend' } })
+    fireEvent.keyDown(searchInput, { key: 'Enter' })
+
+    await waitFor(() => {
+      expect(screen.queryByText('React Best Practices')).not.toBeInTheDocument()
+      expect(screen.getByText('Frontend Design')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+
+    await waitFor(() => {
+      const postCall = fetchMock.mock.calls.find(
+        ([url, init]) =>
+          String(url).includes('/skills/install') && init?.method === 'POST',
+      )
+      expect(postCall).toBeDefined()
+      const body = JSON.parse(String(postCall?.[1]?.body))
+      expect(body.repo).toBe('anthropics/skills')
+      expect(body.skill_id).toBe('frontend-design')
+      expect(body.scope).toBe('project')
     })
   })
 })

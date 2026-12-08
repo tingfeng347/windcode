@@ -1,7 +1,13 @@
-import { useState, type FormEvent } from 'react'
-import { Globe, Plus, Puzzle, Sparkles, Terminal, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { ExternalLink, Globe, Plus, Puzzle, Search, Sparkles, Terminal, X } from 'lucide-react'
 import { api, jsonBody } from '@/api/client'
-import type { ExtensionRecord } from '@/types'
+import type {
+  ExtensionRecord,
+  McpCatalogEntry,
+  McpCatalogResponse,
+  SkillCatalogEntry,
+  SkillCatalogResponse,
+} from '@/types'
 import { SettingsSegmentedControl, SettingsSwitch } from './SettingsPrimitives'
 
 interface ExtensionsSettingsSectionProps {
@@ -10,6 +16,7 @@ interface ExtensionsSettingsSectionProps {
   mcpStates: Record<string, string>
   extensions: ExtensionRecord[]
   onFetchMcp: (workspaceId: string) => Promise<void>
+  onFetchExtensions: (workspaceId: string) => Promise<void>
   onProbeMcp: (workspaceId: string, serverId: string) => Promise<string>
   onDeleteMcp: (workspaceId: string, serverId: string) => Promise<void>
   onToggleExtension: (workspaceId: string, capabilityId: string, enabled: boolean) => Promise<void>
@@ -17,6 +24,9 @@ interface ExtensionsSettingsSectionProps {
   pushToast: (message: string, kind?: 'info' | 'success' | 'error') => void
 }
 
+type ExtensionsSubTab = 'installed' | 'mcp_catalog' | 'skill_catalog'
+type CatalogSourceFilter = 'all' | 'curated' | 'registry'
+type SkillInstallScope = 'project' | 'user'
 type TransportKind = 'stdio' | 'streamable_http'
 
 interface SecretKvRow {
@@ -102,6 +112,29 @@ function draftFromConfig(id: string, cfg: Record<string, unknown>): McpDraft {
   }
 }
 
+function draftFromCatalogEntry(entry: McpCatalogEntry): McpDraft {
+  return {
+    id: entry.id,
+    transport: entry.transport,
+    enable: true,
+    required: false,
+    command: entry.command ?? '',
+    args: [...entry.args],
+    cwd: '',
+    env: entry.env_vars.map(v => ({
+      key: v.name,
+      refType: 'env',
+      value: v.name,
+    })),
+    url: entry.url ?? '',
+    headers: entry.headers.map(h => ({
+      key: h.name,
+      refType: 'env',
+      value: h.name,
+    })),
+  }
+}
+
 function isHttpUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw)
@@ -181,6 +214,25 @@ function formatServerSummary(cfg: Record<string, unknown>): string {
     ? cfg.args.filter((v): v is string => typeof v === 'string').join(' ')
     : ''
   return args ? `${cmd} ${args}` : cmd
+}
+
+function formatCatalogCommand(entry: McpCatalogEntry): string {
+  if (entry.transport === 'streamable_http') {
+    return entry.url ?? ''
+  }
+  return [entry.command ?? '', ...entry.args].filter(Boolean).join(' ')
+}
+
+function formatPackageTypeTag(entry: McpCatalogEntry): string {
+  if (entry.package_type === 'oci') return 'docker'
+  if (entry.package_type === 'remote') return 'HTTP'
+  return entry.package_type
+}
+
+function formatInstallCount(count: number): string {
+  if (count >= 10000) return `${Math.round(count / 1000)}k 安装`
+  if (count >= 1000) return `${(count / 1000).toFixed(1)}k 安装`
+  return `${count} 安装`
 }
 
 function mcpStateTone(enabled: boolean, state?: string): 'ok' | 'err' | 'muted' {
@@ -285,37 +337,145 @@ export function ExtensionsSettingsSection({
   mcpStates,
   extensions,
   onFetchMcp,
+  onFetchExtensions,
   onProbeMcp,
   onDeleteMcp,
   onToggleExtension,
   onTrustExtension,
   pushToast,
 }: ExtensionsSettingsSectionProps) {
+  const [subTab, setSubTab] = useState<ExtensionsSubTab>('installed')
+
+  // Configured MCP form state
   const [editingId, setEditingId] = useState<string | null>(null)
   const [addingNew, setAddingNew] = useState(false)
   const [draft, setDraft] = useState<McpDraft>(() => emptyMcpDraft())
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [probeStateById, setProbeStateById] = useState<Record<string, string>>({})
 
+  // Open-source MCP catalog state
+  const [mcpQuery, setMcpQuery] = useState('')
+  const [mcpSource, setMcpSource] = useState<CatalogSourceFilter>('all')
+  const [mcpCatalogItems, setMcpCatalogItems] = useState<McpCatalogEntry[]>([])
+  const [mcpLoading, setMcpLoading] = useState(false)
+  const [mcpError, setMcpError] = useState<string | null>(null)
+  const [mcpRegistryStatus, setMcpRegistryStatus] = useState<'ok' | 'idle' | 'degraded'>('idle')
+  const [installingMcpId, setInstallingMcpId] = useState<string | null>(null)
+  const mcpSeqRef = useRef(0)
+
+  // Open-source Skill catalog state
+  const [skillQuery, setSkillQuery] = useState('')
+  const [skillSource, setSkillSource] = useState<CatalogSourceFilter>('all')
+  const [skillInstallScope, setSkillInstallScope] = useState<SkillInstallScope>('project')
+  const [skillCatalogItems, setSkillCatalogItems] = useState<SkillCatalogEntry[]>([])
+  const [skillLoading, setSkillLoading] = useState(false)
+  const [skillError, setSkillError] = useState<string | null>(null)
+  const [skillRegistryStatus, setSkillRegistryStatus] = useState<'ok' | 'idle' | 'degraded'>('idle')
+  const [installingSkillKey, setInstallingSkillKey] = useState<string | null>(null)
+  const skillSeqRef = useRef(0)
+
   const serverEntries = Object.entries(mcpServers)
   const existingIds = serverEntries.map(([id]) => id)
   const isEditing = editingId !== null
   const showForm = addingNew || isEditing
+  const installedSkillNames = new Set(
+    extensions.filter(ext => ext.kind === 'skill').map(ext => ext.public_name),
+  )
+
+  const loadMcpCatalog = useCallback(async (query: string, source: CatalogSourceFilter) => {
+    const seq = ++mcpSeqRef.current
+    setMcpLoading(true)
+    setMcpError(null)
+    try {
+      const params = new URLSearchParams({
+        q: query.trim(),
+        source,
+        limit: '24',
+      })
+      const res = await api<McpCatalogResponse>(`/api/v1/mcp/catalog?${params.toString()}`)
+      if (seq !== mcpSeqRef.current) return
+      setMcpCatalogItems(Array.isArray(res.items) ? res.items : [])
+      setMcpRegistryStatus(res.registry_status ?? 'idle')
+    } catch (err) {
+      if (seq !== mcpSeqRef.current) return
+      setMcpError(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (seq === mcpSeqRef.current) {
+        setMcpLoading(false)
+      }
+    }
+  }, [])
+
+  const loadSkillCatalog = useCallback(async (query: string, source: CatalogSourceFilter) => {
+    const seq = ++skillSeqRef.current
+    setSkillLoading(true)
+    setSkillError(null)
+    try {
+      const params = new URLSearchParams({
+        q: query.trim(),
+        source,
+        limit: '24',
+      })
+      const res = await api<SkillCatalogResponse>(`/api/v1/skills/catalog?${params.toString()}`)
+      if (seq !== skillSeqRef.current) return
+      setSkillCatalogItems(Array.isArray(res.items) ? res.items : [])
+      setSkillRegistryStatus(res.registry_status ?? 'idle')
+    } catch (err) {
+      if (seq !== skillSeqRef.current) return
+      setSkillError(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (seq === skillSeqRef.current) {
+        setSkillLoading(false)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (subTab !== 'mcp_catalog') return
+    const timer = window.setTimeout(() => {
+      void loadMcpCatalog(mcpQuery, mcpSource)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [subTab, mcpQuery, mcpSource, loadMcpCatalog])
+
+  useEffect(() => {
+    if (subTab !== 'skill_catalog') return
+    const timer = window.setTimeout(() => {
+      void loadSkillCatalog(skillQuery, skillSource)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [subTab, skillQuery, skillSource, loadSkillCatalog])
 
   const openAddForm = () => {
     setEditingId(null)
     setAddingNew(true)
     setDraft(emptyMcpDraft())
+    setAdvancedOpen(false)
     setProblems([])
     setConfirmDelete(false)
   }
 
   const openEditForm = (id: string, cfg: Record<string, unknown>) => {
+    const nextDraft = draftFromConfig(id, cfg)
+    setSubTab('installed')
     setAddingNew(false)
     setEditingId(id)
-    setDraft(draftFromConfig(id, cfg))
+    setDraft(nextDraft)
+    setAdvancedOpen(nextDraft.env.length > 0 || nextDraft.headers.length > 0 || nextDraft.cwd !== '')
+    setProblems([])
+    setConfirmDelete(false)
+  }
+
+  const openPrefilledFromCatalog = (entry: McpCatalogEntry) => {
+    const nextDraft = draftFromCatalogEntry(entry)
+    setSubTab('installed')
+    setEditingId(null)
+    setAddingNew(true)
+    setDraft(nextDraft)
+    setAdvancedOpen(nextDraft.env.length > 0 || nextDraft.headers.length > 0)
     setProblems([])
     setConfirmDelete(false)
   }
@@ -351,6 +511,47 @@ export function ExtensionsSettingsSection({
       pushToast(msg, 'error')
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleInstallMcpEntry = async (entry: McpCatalogEntry) => {
+    const nextDraft = draftFromCatalogEntry(entry)
+    setInstallingMcpId(entry.id)
+    try {
+      await api(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/mcp/${encodeURIComponent(entry.id)}`,
+        jsonBody('PUT', buildMcpPayload(nextDraft, true)),
+      )
+      await onFetchMcp(workspaceId)
+      pushToast(`已安装 MCP 服务器 ${entry.title}`, 'success')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error')
+    } finally {
+      setInstallingMcpId(null)
+    }
+  }
+
+  const handleInstallSkillEntry = async (entry: SkillCatalogEntry) => {
+    const key = `${entry.repo}:${entry.id}`
+    setInstallingSkillKey(key)
+    try {
+      await api(
+        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/skills/install`,
+        jsonBody('POST', {
+          repo: entry.repo,
+          skill_id: entry.id,
+          skill_path: entry.skill_path,
+          branch: entry.branch,
+          scope: skillInstallScope,
+          description: entry.description,
+        }),
+      )
+      await onFetchExtensions(workspaceId)
+      pushToast(`已安装 Skill ${entry.title}`, 'success')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error')
+    } finally {
+      setInstallingSkillKey(null)
     }
   }
 
@@ -400,6 +601,22 @@ export function ExtensionsSettingsSection({
       setBusy(false)
     }
   }
+
+  const mcpStatusNote = mcpLoading
+    ? '正在检索开源仓库...'
+    : mcpRegistryStatus === 'ok'
+      ? '已连接官方 MCP Registry'
+      : mcpRegistryStatus === 'degraded'
+        ? '官方注册表暂时不可用，当前显示精选目录'
+        : '输入关键词可同步检索官方 MCP Registry'
+
+  const skillStatusNote = skillLoading
+    ? '正在检索开源 Skills...'
+    : skillRegistryStatus === 'ok'
+      ? '已连接 skills.sh 社区索引'
+      : skillRegistryStatus === 'degraded'
+        ? '社区索引暂时不可用，当前显示精选目录'
+        : '输入关键词可同步检索 skills.sh 社区仓库'
 
   const renderMcpForm = (formTitle: string, serverId: string | null) => (
     <form noValidate onSubmit={e => void handleSave(e)} className="dsh-cfg-editor">
@@ -504,7 +721,11 @@ export function ExtensionsSettingsSection({
         </label>
       )}
 
-      <details className="dsh-cfg-fold">
+      <details
+        className="dsh-cfg-fold"
+        open={advancedOpen}
+        onToggle={e => setAdvancedOpen((e.currentTarget as HTMLDetailsElement).open)}
+      >
         <summary>高级选项</summary>
         <div className="dsh-cfg-fold-body">
           {draft.transport === 'stdio' ? (
@@ -628,187 +849,548 @@ export function ExtensionsSettingsSection({
 
   return (
     <div className="dsh-cfg-section">
-      {/* Part 1: MCP Servers */}
-      <div className="dsh-cfg-group">
-        <div className="dsh-cfg-group-head">
-          <h3 className="dsh-cfg-group-title">MCP 服务器</h3>
-          <span className="dsh-cfg-group-meta">
-            关闭的服务器不会建立连接、参与工具检索或进入系统提示词
-          </span>
-        </div>
+      <SettingsSegmentedControl
+        id="extensions-subtab"
+        label="MCP 与插件视图"
+        value={subTab}
+        options={[
+          { value: 'installed', label: '已配置' },
+          { value: 'mcp_catalog', label: '开源 MCP' },
+          { value: 'skill_catalog', label: '开源 Skills' },
+        ]}
+        onChange={setSubTab}
+      />
 
-        {serverEntries.length === 0 && !addingNew && (
-          <p className="dsh-cfg-empty">尚未配置 MCP 服务器，点击下方按钮接入本地或远程工具服务。</p>
-        )}
+      {subTab === 'installed' && (
+        <>
+          {/* Part 1: MCP Servers */}
+          <div className="dsh-cfg-group">
+            <div className="dsh-cfg-group-head">
+              <div>
+                <h3 className="dsh-cfg-group-title">MCP 服务器</h3>
+                <span className="dsh-cfg-group-meta">
+                  关闭的服务器不会建立连接、参与工具检索或进入系统提示词
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('mcp_catalog')}
+                className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
+              >
+                浏览开源仓库
+              </button>
+            </div>
 
-        {serverEntries.length > 0 && (
-          <ul className="dsh-cfg-rows">
-            {serverEntries.map(([id, cfg]) => {
-              const isOpen = editingId === id
-              const enabled = typeof cfg.enable === 'boolean' ? cfg.enable : cfg.enabled !== false
-              const required = cfg.required === true
-              const isHttp = cfg.transport === 'streamable_http'
-              const stateText = mcpStates[id] ?? (enabled ? 'configured' : 'disabled')
-              const tone = mcpStateTone(enabled, stateText)
-              const summary = formatServerSummary(cfg)
-              const lastProbe = probeStateById[id]
+            {serverEntries.length === 0 && !addingNew && (
+              <p className="dsh-cfg-empty">
+                尚未配置 MCP 服务器，可点击下方按钮手动配置或从「开源 MCP」搜索安装。
+              </p>
+            )}
 
-              return (
-                <li
-                  key={id}
-                  className={isOpen ? 'dsh-cfg-row-card--open' : 'dsh-cfg-row-card'}
-                >
-                  <div className="dsh-cfg-server-head">
-                    <span className="dsh-cfg-icon-tile" aria-hidden="true">
-                      {isHttp ? <Globe size={18} /> : <Terminal size={18} />}
-                    </span>
-                    <div className="dsh-cfg-row-main">
-                      <div className="dsh-cfg-identity">
-                        <span className="dsh-cfg-title font-mono">{id}</span>
-                        <span className="dsh-cfg-tag">{isHttp ? 'HTTP' : 'STDIO'}</span>
-                        {required && <span className="dsh-cfg-tag">必需</span>}
-                        <span
-                          className={`dsh-cfg-status-inline ${
-                            tone === 'err'
-                              ? 'dsh-cfg-status-inline--err'
-                              : tone === 'muted'
-                                ? 'dsh-cfg-status-inline--muted'
-                                : ''
-                          }`}
-                        >
-                          <span
-                            className={`dsh-cfg-dot ${
-                              tone === 'ok'
-                                ? 'dsh-cfg-dot--ok'
-                                : tone === 'err'
-                                  ? 'dsh-cfg-dot--err'
-                                  : 'dsh-cfg-dot--muted'
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <span>{enabled ? stateText : '已停用'}</span>
+            {serverEntries.length > 0 && (
+              <ul className="dsh-cfg-rows">
+                {serverEntries.map(([id, cfg]) => {
+                  const isOpen = editingId === id
+                  const enabled = typeof cfg.enable === 'boolean' ? cfg.enable : cfg.enabled !== false
+                  const required = cfg.required === true
+                  const isHttp = cfg.transport === 'streamable_http'
+                  const stateText = mcpStates[id] ?? (enabled ? 'configured' : 'disabled')
+                  const tone = mcpStateTone(enabled, stateText)
+                  const summary = formatServerSummary(cfg)
+                  const lastProbe = probeStateById[id]
+
+                  return (
+                    <li
+                      key={id}
+                      className={isOpen ? 'dsh-cfg-row-card--open' : 'dsh-cfg-row-card'}
+                    >
+                      <div className="dsh-cfg-server-head">
+                        <span className="dsh-cfg-icon-tile" aria-hidden="true">
+                          {isHttp ? <Globe size={18} /> : <Terminal size={18} />}
                         </span>
-                      </div>
-                      {summary && (
-                        <div className="dsh-cfg-meta font-mono" title={summary}>
-                          {summary}
+                        <div className="dsh-cfg-row-main">
+                          <div className="dsh-cfg-identity">
+                            <span className="dsh-cfg-title font-mono">{id}</span>
+                            <span className="dsh-cfg-tag">{isHttp ? 'HTTP' : 'STDIO'}</span>
+                            {required && <span className="dsh-cfg-tag">必需</span>}
+                            <span
+                              className={`dsh-cfg-status-inline ${
+                                tone === 'err'
+                                  ? 'dsh-cfg-status-inline--err'
+                                  : tone === 'muted'
+                                    ? 'dsh-cfg-status-inline--muted'
+                                    : ''
+                              }`}
+                            >
+                              <span
+                                className={`dsh-cfg-dot ${
+                                  tone === 'ok'
+                                    ? 'dsh-cfg-dot--ok'
+                                    : tone === 'err'
+                                      ? 'dsh-cfg-dot--err'
+                                      : 'dsh-cfg-dot--muted'
+                                }`}
+                                aria-hidden="true"
+                              />
+                              <span>{enabled ? stateText : '已停用'}</span>
+                            </span>
+                          </div>
+                          {summary && (
+                            <div className="dsh-cfg-meta font-mono" title={summary}>
+                              {summary}
+                            </div>
+                          )}
+                          {lastProbe && !isOpen && (
+                            <div className="dsh-cfg-meta">探测结果：{lastProbe}</div>
+                          )}
                         </div>
-                      )}
-                      {lastProbe && !isOpen && (
-                        <div className="dsh-cfg-meta">探测结果：{lastProbe}</div>
-                      )}
-                    </div>
 
-                    <div className="dsh-cfg-actions">
-                      {!isOpen && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleProbe(id)}
-                            className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
-                          >
-                            探测
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => openEditForm(id, cfg)}
-                            className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
-                          >
-                            编辑
-                          </button>
-                        </>
-                      )}
-                      <SettingsSwitch
-                        label={`启用 MCP ${id}`}
-                        checked={enabled}
-                        onChange={val => void handleToggleServer(id, cfg, val)}
-                      />
-                    </div>
-                  </div>
+                        <div className="dsh-cfg-actions">
+                          {!isOpen && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleProbe(id)}
+                                className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
+                              >
+                                探测
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => openEditForm(id, cfg)}
+                                className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
+                              >
+                                编辑
+                              </button>
+                            </>
+                          )}
+                          <SettingsSwitch
+                            label={`启用 MCP ${id}`}
+                            checked={enabled}
+                            onChange={val => void handleToggleServer(id, cfg, val)}
+                          />
+                        </div>
+                      </div>
 
-                  {isOpen && renderMcpForm(`编辑 ${id}`, id)}
-                </li>
+                      {isOpen && renderMcpForm(`编辑 ${id}`, id)}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+
+            {addingNew ? (
+              <div className="dsh-cfg-add-card">{renderMcpForm('添加 MCP 服务器', null)}</div>
+            ) : (
+              !showForm && (
+                <button type="button" onClick={openAddForm} className="dsh-cfg-add-trigger">
+                  <Plus size={15} />
+                  <span>添加 MCP 服务器</span>
+                </button>
               )
-            })}
-          </ul>
-        )}
+            )}
+          </div>
 
-        {addingNew ? (
-          <div className="dsh-cfg-add-card">{renderMcpForm('添加 MCP 服务器', null)}</div>
-        ) : (
-          !showForm && (
-            <button type="button" onClick={openAddForm} className="dsh-cfg-add-trigger">
-              <Plus size={15} />
-              <span>添加 MCP 服务器</span>
-            </button>
-          )
-        )}
-      </div>
+          {/* Part 2: Skills & Plugins */}
+          <div className="dsh-cfg-group">
+            <div className="dsh-cfg-group-head">
+              <div>
+                <h3 className="dsh-cfg-group-title">Skills 与插件</h3>
+                <span className="dsh-cfg-group-meta">已发现 {extensions.length} 项扩展</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('skill_catalog')}
+                className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
+              >
+                浏览开源 Skills
+              </button>
+            </div>
 
-      {/* Part 2: Skills & Plugins */}
-      <div className="dsh-cfg-group">
-        <div className="dsh-cfg-group-head">
-          <h3 className="dsh-cfg-group-title">Skills 与插件</h3>
-          <span className="dsh-cfg-group-meta">{extensions.length} 项</span>
+            {extensions.length === 0 ? (
+              <p className="dsh-cfg-empty">未发现已安装的 Skills 或插件</p>
+            ) : (
+              <ul className="dsh-cfg-rows">
+                {extensions.map(ext => {
+                  const extScope = ext.source?.scope ?? ext.scope ?? ''
+                  const fullPath = ext.source?.path ?? ''
+                  const subtitle = ext.description || shortenPath(fullPath)
+                  return (
+                    <li key={ext.capability_id} className="dsh-cfg-row-card">
+                      <div className="dsh-cfg-server-head">
+                        <span className="dsh-cfg-icon-tile" aria-hidden="true">
+                          {ext.kind === 'skill' ? <Sparkles size={17} /> : <Puzzle size={17} />}
+                        </span>
+                        <div className="dsh-cfg-row-main">
+                          <div className="dsh-cfg-identity">
+                            <span className="dsh-cfg-title">{ext.public_name}</span>
+                            <span className="dsh-cfg-tag">{formatKindLabel(ext.kind)}</span>
+                            {extScope && (
+                              <span className="dsh-cfg-tag">{formatScopeLabel(extScope)}</span>
+                            )}
+                            {!ext.trusted && (
+                              <span className="dsh-cfg-tag dsh-cfg-tag--warn">未信任</span>
+                            )}
+                          </div>
+                          {subtitle && (
+                            <div className="dsh-cfg-meta" title={fullPath || subtitle}>
+                              {subtitle}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="dsh-cfg-actions">
+                          {!ext.trusted && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void onTrustExtension(workspaceId, ext.capability_id, true)
+                              }
+                              className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
+                            >
+                              信任
+                            </button>
+                          )}
+                          <SettingsSwitch
+                            label={`启用 ${ext.public_name}`}
+                            checked={ext.enabled}
+                            onChange={val =>
+                              void onToggleExtension(workspaceId, ext.capability_id, val)
+                            }
+                          />
+                        </div>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+
+      {subTab === 'mcp_catalog' && (
+        <div className="dsh-cfg-group">
+          <div className="dsh-cfg-search-bar">
+            <Search size={15} className="dsh-cfg-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="搜索开源 MCP 仓库"
+              value={mcpQuery}
+              onChange={e => setMcpQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void loadMcpCatalog(mcpQuery, mcpSource)
+                }
+              }}
+              placeholder="搜索开源 MCP 仓库（如 context7、playwright、github、postgres…）"
+              className="dsh-cfg-search-input"
+            />
+            {mcpQuery && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={() => setMcpQuery('')}
+                className="dsh-cfg-search-clear"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <div className="dsh-cfg-filter-row">
+            <div className="dsh-cfg-pills" role="group" aria-label="来源筛选">
+              {(
+                [
+                  ['all', '全部'],
+                  ['curated', '精选推荐'],
+                  ['registry', 'MCP 官方注册表'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={mcpSource === key}
+                  onClick={() => setMcpSource(key)}
+                  className={`dsh-cfg-pill ${mcpSource === key ? 'dsh-cfg-pill--active' : ''}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="dsh-cfg-group-meta">{mcpStatusNote}</span>
+          </div>
+
+          {mcpError && (
+            <p className="dsh-cfg-error" role="alert">
+              加载开源目录失败：{mcpError}
+            </p>
+          )}
+
+          {!mcpLoading && mcpCatalogItems.length === 0 ? (
+            <p className="dsh-cfg-empty">
+              未找到匹配的开源 MCP 服务器，可尝试其他关键词或切回手动添加。
+            </p>
+          ) : (
+            <ul className="dsh-cfg-rows" aria-busy={mcpLoading}>
+              {mcpCatalogItems.map(entry => {
+                const existingCfg = mcpServers[entry.id]
+                const installed = existingCfg !== undefined
+                const preview = formatCatalogCommand(entry)
+                const installing = installingMcpId === entry.id
+
+                return (
+                  <li key={`${entry.source}:${entry.name}`} className="dsh-cfg-row-card">
+                    <div className="dsh-cfg-server-head">
+                      <span className="dsh-cfg-icon-tile" aria-hidden="true">
+                        {entry.transport === 'streamable_http' ? (
+                          <Globe size={18} />
+                        ) : (
+                          <Terminal size={18} />
+                        )}
+                      </span>
+                      <div className="dsh-cfg-row-main">
+                        <div className="dsh-cfg-identity">
+                          <span className="dsh-cfg-title">{entry.title}</span>
+                          <span
+                            className={`dsh-cfg-tag ${
+                              entry.source === 'curated' ? 'dsh-cfg-tag--accent' : ''
+                            }`}
+                          >
+                            {entry.source === 'curated' ? '官方精选' : 'MCP Registry'}
+                          </span>
+                          <span className="dsh-cfg-tag">{formatPackageTypeTag(entry)}</span>
+                          {entry.needs_configuration && !installed && (
+                            <span className="dsh-cfg-tag dsh-cfg-tag--warn">需配置</span>
+                          )}
+                        </div>
+                        {entry.description && (
+                          <div className="dsh-cfg-desc">{entry.description}</div>
+                        )}
+                        {preview && (
+                          <div className="dsh-cfg-meta font-mono" title={preview}>
+                            {preview}
+                          </div>
+                        )}
+                        {entry.repository_url && (
+                          <a
+                            href={entry.repository_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="dsh-cfg-repo-link"
+                          >
+                            <span>{entry.repository_url.replace(/^https?:\/\//, '')}</span>
+                            <ExternalLink size={11} />
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="dsh-cfg-actions">
+                        {installed ? (
+                          <>
+                            <span className="dsh-cfg-tag dsh-cfg-tag--accent">已安装</span>
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(entry.id, existingCfg)}
+                              className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
+                            >
+                              编辑
+                            </button>
+                          </>
+                        ) : entry.needs_configuration ? (
+                          <button
+                            type="button"
+                            disabled={installing}
+                            onClick={() => openPrefilledFromCatalog(entry)}
+                            className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
+                          >
+                            配置并安装
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={installing}
+                              onClick={() => openPrefilledFromCatalog(entry)}
+                              className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
+                            >
+                              自定义
+                            </button>
+                            <button
+                              type="button"
+                              disabled={installing}
+                              onClick={() => void handleInstallMcpEntry(entry)}
+                              className="dsh-cfg-btn-sm dsh-cfg-btn--primary"
+                            >
+                              {installing ? '安装中...' : '安装'}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
+      )}
 
-        {extensions.length === 0 ? (
-          <p className="dsh-cfg-empty">未发现已安装的 Skills 或插件</p>
-        ) : (
-          <ul className="dsh-cfg-rows">
-            {extensions.map(ext => {
-              const extScope = ext.source?.scope ?? ext.scope ?? ''
-              const fullPath = ext.source?.path ?? ''
-              const subtitle = ext.description || shortenPath(fullPath)
-              return (
-                <li key={ext.capability_id} className="dsh-cfg-row-card">
-                  <div className="dsh-cfg-server-head">
-                    <span className="dsh-cfg-icon-tile" aria-hidden="true">
-                      {ext.kind === 'skill' ? <Sparkles size={17} /> : <Puzzle size={17} />}
-                    </span>
-                    <div className="dsh-cfg-row-main">
-                      <div className="dsh-cfg-identity">
-                        <span className="dsh-cfg-title">{ext.public_name}</span>
-                        <span className="dsh-cfg-tag">{formatKindLabel(ext.kind)}</span>
-                        {extScope && (
-                          <span className="dsh-cfg-tag">{formatScopeLabel(extScope)}</span>
+      {subTab === 'skill_catalog' && (
+        <div className="dsh-cfg-group">
+          <div className="dsh-cfg-search-bar">
+            <Search size={15} className="dsh-cfg-search-icon" aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="搜索开源 Skills"
+              value={skillQuery}
+              onChange={e => setSkillQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void loadSkillCatalog(skillQuery, skillSource)
+                }
+              }}
+              placeholder="搜索开源 Skills（如 frontend、react、pdf、testing…）"
+              className="dsh-cfg-search-input"
+            />
+            {skillQuery && (
+              <button
+                type="button"
+                aria-label="清空 Skill 搜索"
+                onClick={() => setSkillQuery('')}
+                className="dsh-cfg-search-clear"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <div className="dsh-cfg-filter-row">
+            <div className="dsh-cfg-pills" role="group" aria-label="Skill 来源筛选">
+              {(
+                [
+                  ['all', '全部'],
+                  ['curated', '精选推荐'],
+                  ['registry', 'skills.sh 社区'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={skillSource === key}
+                  onClick={() => setSkillSource(key)}
+                  className={`dsh-cfg-pill ${skillSource === key ? 'dsh-cfg-pill--active' : ''}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="dsh-cfg-pills" role="group" aria-label="Skill 安装范围">
+              <button
+                type="button"
+                aria-pressed={skillInstallScope === 'project'}
+                onClick={() => setSkillInstallScope('project')}
+                className={`dsh-cfg-pill ${skillInstallScope === 'project' ? 'dsh-cfg-pill--active' : ''}`}
+              >
+                安装到当前项目
+              </button>
+              <button
+                type="button"
+                aria-pressed={skillInstallScope === 'user'}
+                onClick={() => setSkillInstallScope('user')}
+                className={`dsh-cfg-pill ${skillInstallScope === 'user' ? 'dsh-cfg-pill--active' : ''}`}
+              >
+                安装到全局用户
+              </button>
+            </div>
+          </div>
+
+          <div className="dsh-cfg-group-head">
+            <span className="dsh-cfg-group-meta">
+              一键下载 GitHub 仓库的 SKILL.md 并安装至{' '}
+              {skillInstallScope === 'project' ? '.windcode/skills/' : '~/.windcode/skills/'}
+            </span>
+            <span className="dsh-cfg-group-meta">{skillStatusNote}</span>
+          </div>
+
+          {skillError && (
+            <p className="dsh-cfg-error" role="alert">
+              加载开源 Skills 失败：{skillError}
+            </p>
+          )}
+
+          {!skillLoading && skillCatalogItems.length === 0 ? (
+            <p className="dsh-cfg-empty">未找到匹配的开源 Skill，可尝试更换关键词。</p>
+          ) : (
+            <ul className="dsh-cfg-rows" aria-busy={skillLoading}>
+              {skillCatalogItems.map(entry => {
+                const installed = installedSkillNames.has(entry.id)
+                const itemKey = `${entry.repo}:${entry.id}`
+                const installing = installingSkillKey === itemKey
+
+                return (
+                  <li key={itemKey} className="dsh-cfg-row-card">
+                    <div className="dsh-cfg-server-head">
+                      <span className="dsh-cfg-icon-tile" aria-hidden="true">
+                        <Sparkles size={17} />
+                      </span>
+                      <div className="dsh-cfg-row-main">
+                        <div className="dsh-cfg-identity">
+                          <span className="dsh-cfg-title">{entry.title}</span>
+                          <span
+                            className={`dsh-cfg-tag ${
+                              entry.source === 'curated' ? 'dsh-cfg-tag--accent' : ''
+                            }`}
+                          >
+                            {entry.source === 'curated' ? '官方精选' : 'skills.sh'}
+                          </span>
+                          {entry.installs !== null && (
+                            <span className="dsh-cfg-tag">
+                              {formatInstallCount(entry.installs)}
+                            </span>
+                          )}
+                        </div>
+                        {entry.description && (
+                          <div className="dsh-cfg-desc">{entry.description}</div>
                         )}
-                        {!ext.trusted && (
-                          <span className="dsh-cfg-tag dsh-cfg-tag--warn">未信任</span>
+                        <a
+                          href={entry.repository_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="dsh-cfg-repo-link font-mono"
+                        >
+                          <span>{entry.repo}</span>
+                          <ExternalLink size={11} />
+                        </a>
+                      </div>
+
+                      <div className="dsh-cfg-actions">
+                        {installed ? (
+                          <span className="dsh-cfg-tag dsh-cfg-tag--accent">已安装</span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={installing || installingSkillKey !== null}
+                            onClick={() => void handleInstallSkillEntry(entry)}
+                            className="dsh-cfg-btn-sm dsh-cfg-btn--primary"
+                          >
+                            {installing ? '安装中...' : '安装'}
+                          </button>
                         )}
                       </div>
-                      {subtitle && (
-                        <div className="dsh-cfg-meta" title={fullPath || subtitle}>
-                          {subtitle}
-                        </div>
-                      )}
                     </div>
-
-                    <div className="dsh-cfg-actions">
-                      {!ext.trusted && (
-                        <button
-                          type="button"
-                          onClick={() => void onTrustExtension(workspaceId, ext.capability_id, true)}
-                          className="dsh-cfg-btn-sm dsh-cfg-btn--outline"
-                        >
-                          信任
-                        </button>
-                      )}
-                      <SettingsSwitch
-                        label={`启用 ${ext.public_name}`}
-                        checked={ext.enabled}
-                        onChange={val => void onToggleExtension(workspaceId, ext.capability_id, val)}
-                      />
-                    </div>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   )
 }

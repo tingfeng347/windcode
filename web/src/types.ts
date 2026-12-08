@@ -284,3 +284,60 @@ export interface RemoteConfigState {
   lan_url: string | null
   tokens: RemoteTokenInfo[]
 }
+
+export interface McpCatalogVar {
+  name: string
+  description: string
+  required: boolean
+}
+
+export interface McpCatalogEntry {
+  id: string
+  name: string
+  title: string
+  description: string
+  repository_url: string | null
+  source: 'curated' | 'registry'
+  category: string
+  tags: string[]
+  transport: 'stdio' | 'streamable_http'
+  package_type: 'npm' | 'pypi' | 'oci' | 'remote'
+  package_identifier: string | null
+  command: string | null
+  args: string[]
+  url: string | null
+  env_vars: McpCatalogVar[]
+  headers: McpCatalogVar[]
+  version: string | null
+  needs_configuration: boolean
+}
+
+export interface McpCatalogResponse {
+  items: McpCatalogEntry[]
+  query: string
+  source: 'all' | 'curated' | 'registry'
+  registry_status: 'ok' | 'idle' | 'degraded'
+  registry_error: string | null
+}
+
+export interface SkillCatalogEntry {
+  id: string
+  title: string
+  description: string
+  repo: string
+  branch: string | null
+  skill_path: string | null
+  repository_url: string
+  source: 'curated' | 'registry'
+  category: string
+  tags: string[]
+  installs: number | null
+}
+
+export interface SkillCatalogResponse {
+  items: SkillCatalogEntry[]
+  query: string
+  source: 'all' | 'curated' | 'registry'
+  registry_status: 'ok' | 'idle' | 'degraded'
+  registry_error: string | null
+}

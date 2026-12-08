@@ -96,6 +96,15 @@ class SkillRootRequest(BaseModel):
     path: str
 
 
+class SkillInstallRequest(BaseModel):
+    repo: str = Field(min_length=3)
+    skill_id: str = Field(min_length=1)
+    skill_path: str | None = None
+    branch: str | None = None
+    scope: Literal["project", "user"] = "project"
+    description: str | None = None
+
+
 class CapabilityStateRequest(BaseModel):
     enabled: bool
 
