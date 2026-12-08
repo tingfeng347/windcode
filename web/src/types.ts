@@ -1,5 +1,5 @@
 export type PermissionMode = 'plan' | 'default' | 'accept_edits' | 'full_access'
-export type ProviderProtocol = 'anthropic' | 'openai_compatible' | 'openai_responses'
+export type ProviderProtocol = 'anthropic_messages' | 'openai_compatible' | 'openai_responses'
 
 export interface Workspace {
   id: string

@@ -123,5 +123,18 @@ class McpRequest(BaseModel):
     headers: dict[str, dict[str, str]] = Field(default_factory=dict[str, dict[str, str]])
 
     def config(self) -> McpServerConfig:
-        raw = self.model_dump(exclude_none=True)
+        raw: dict[str, object] = {
+            "transport": self.transport,
+            "enable": self.enable,
+            "required": self.required,
+        }
+        if self.transport == "stdio":
+            raw["command"] = self.command
+            raw["args"] = self.args
+            raw["env"] = self.env
+            if self.cwd is not None and self.cwd.strip():
+                raw["cwd"] = self.cwd.strip()
+        else:
+            raw["url"] = self.url
+            raw["headers"] = self.headers
         return cast(McpServerConfig, TypeAdapter(McpServerConfig).validate_python(raw))

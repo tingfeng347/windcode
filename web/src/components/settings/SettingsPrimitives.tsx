@@ -303,3 +303,79 @@ export function SettingsButton({
     </button>
   )
 }
+
+export interface SegmentedOption<T extends string> {
+  value: T
+  label: string
+  disabled?: boolean
+}
+
+export function SettingsSegmentedControl<T extends string>({
+  id,
+  label,
+  value,
+  options,
+  disabled = false,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: T
+  options: ReadonlyArray<SegmentedOption<T>>
+  disabled?: boolean
+  onChange: (next: T) => void
+}) {
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex(opt => opt.value === value),
+  )
+
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="dsh-seg"
+      style={
+        {
+          '--dsh-seg-count': String(options.length),
+          '--dsh-seg-index': String(selectedIndex),
+        } as CSSProperties
+      }
+    >
+      <span aria-hidden="true" className="dsh-seg-indicator" />
+      {options.map((opt, idx) => {
+        const selected = opt.value === value
+        return (
+          <button
+            key={opt.value}
+            id={`${id}-${opt.value}`}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
+            disabled={disabled || opt.disabled}
+            className="dsh-seg-tab"
+            onClick={() => {
+              if (!selected) onChange(opt.value)
+            }}
+            onKeyDown={e => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+              e.preventDefault()
+              const dir = e.key === 'ArrowRight' ? 1 : -1
+              for (let step = 1; step <= options.length; step++) {
+                const next = options[(idx + dir * step + options.length) % options.length]
+                if (next && !next.disabled) {
+                  if (next.value !== value) onChange(next.value)
+                  document.getElementById(`${id}-${next.value}`)?.focus()
+                  break
+                }
+              }
+            }}
+          >
+            {opt.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}

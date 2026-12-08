@@ -5,8 +5,10 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from windcode.application.sessions import SessionApplication
+from windcode.config.models import McpHttpConfig, McpStdioConfig
 from windcode.sessions import SessionStore
 from windcode.web.app import create_web_app
+from windcode.web.routes.schemas import McpRequest
 
 
 def test_web_rejects_non_loopback_host_and_origin(tmp_path: Path) -> None:
@@ -183,3 +185,17 @@ def test_web_loopback_cors_wraps_preflight_and_error_responses(tmp_path: Path) -
         )
         assert not_found.status_code == 404
         assert not_found.headers.get("access-control-allow-origin") == "http://127.0.0.1:5173"
+
+
+def test_mcp_request_builds_valid_stdio_and_http_configs() -> None:
+    stdio_cfg = McpRequest(transport="stdio", command="npx", args=("-y", "ctx")).config()
+    assert isinstance(stdio_cfg, McpStdioConfig)
+    assert stdio_cfg.command == "npx"
+    assert stdio_cfg.args == ("-y", "ctx")
+
+    http_cfg = McpRequest(
+        transport="streamable_http",
+        url="https://mcp.example.com/mcp",
+    ).config()
+    assert isinstance(http_cfg, McpHttpConfig)
+    assert http_cfg.url == "https://mcp.example.com/mcp"
