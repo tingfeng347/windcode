@@ -42,7 +42,7 @@ const NAV_ITEMS: Array<{ id: SettingsSection; label: string; Icon: typeof Palett
   { id: 'general', label: '通用与外观', Icon: Palette },
   { id: 'providers', label: '模型与 Provider', Icon: Cpu },
   { id: 'workbench', label: '工作台', Icon: Code2 },
-  { id: 'extensions', label: 'MCP 与插件', Icon: Puzzle },
+  { id: 'extensions', label: 'MCP、Skill 与插件', Icon: Puzzle },
   { id: 'memory', label: '长期记忆', Icon: Brain },
   { id: 'remote', label: '远程与局域网', Icon: Globe },
 ]

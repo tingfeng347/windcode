@@ -23,9 +23,16 @@
 
 .dsh-cfg-group-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.dsh-cfg-group-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .dsh-cfg-group-title {
@@ -68,6 +75,8 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  overflow: hidden;
   padding: 14px 16px;
   border: 0.5px solid transparent;
   border-radius: var(--dsw-radius-lg);
@@ -211,6 +220,7 @@
   justify-content: center;
   gap: 5px;
   border: none;
+  outline: none;
   font: inherit;
   font-weight: 500;
   white-space: nowrap;
@@ -286,6 +296,7 @@
 .dsh-cfg-add-trigger:focus-visible,
 .dsh-cfg-sub-add:focus-visible,
 .dsh-cfg-icon-btn:focus-visible,
+.dsh-cfg-pill:focus-visible,
 .dsh-cfg-fold > summary:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary);
   outline-offset: 1px;
@@ -303,6 +314,7 @@
   padding: 0 14px;
   border: 1px dashed var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-lg);
+  outline: none;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
@@ -329,6 +341,7 @@
   padding: 0 10px;
   border: 1px dashed var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-sm);
+  outline: none;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -500,6 +513,7 @@ select.dsh-cfg-input {
   padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-sm);
+  outline: none;
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
@@ -642,6 +656,7 @@ select.dsh-cfg-input {
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   gap: 2px;
+  max-width: 100%;
   padding: 4px;
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-interactive-bg-hover);
@@ -671,6 +686,7 @@ select.dsh-cfg-input {
   padding: 0 14px;
   border: 0;
   border-radius: var(--dsw-radius-sm);
+  outline: none;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -790,6 +806,7 @@ select.dsh-cfg-input {
   padding: 0 10px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-pill);
+  outline: none;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;

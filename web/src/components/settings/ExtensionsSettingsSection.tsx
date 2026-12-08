@@ -267,6 +267,14 @@ function formatScopeLabel(scope: string): string {
   return scope
 }
 
+function formatCatalogError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err)
+  if (raw.includes('API route not found')) {
+    return '当前后端服务尚未加载最新的开源目录接口，请重启 pnpm desktop:dev 或 windcode web 后重试。'
+  }
+  return raw
+}
+
 function SecretKvList({
   title,
   addLabel,
@@ -401,7 +409,7 @@ export function ExtensionsSettingsSection({
       setMcpRegistryStatus(res.registry_status ?? 'idle')
     } catch (err) {
       if (seq !== mcpSeqRef.current) return
-      setMcpError(err instanceof Error ? err.message : String(err))
+      setMcpError(formatCatalogError(err))
     } finally {
       if (seq === mcpSeqRef.current) {
         setMcpLoading(false)
@@ -425,7 +433,7 @@ export function ExtensionsSettingsSection({
       setSkillRegistryStatus(res.registry_status ?? 'idle')
     } catch (err) {
       if (seq !== skillSeqRef.current) return
-      setSkillError(err instanceof Error ? err.message : String(err))
+      setSkillError(formatCatalogError(err))
     } finally {
       if (seq === skillSeqRef.current) {
         setSkillLoading(false)
@@ -525,7 +533,7 @@ export function ExtensionsSettingsSection({
       await onFetchMcp(workspaceId)
       pushToast(`已安装 MCP 服务器 ${entry.title}`, 'success')
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), 'error')
+      pushToast(formatCatalogError(err), 'error')
     } finally {
       setInstallingMcpId(null)
     }
@@ -549,7 +557,7 @@ export function ExtensionsSettingsSection({
       await onFetchExtensions(workspaceId)
       pushToast(`已安装 Skill ${entry.title}`, 'success')
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), 'error')
+      pushToast(formatCatalogError(err), 'error')
     } finally {
       setInstallingSkillKey(null)
     }
@@ -568,7 +576,7 @@ export function ExtensionsSettingsSection({
         setDraft(prev => ({ ...prev, enable: nextEnable }))
       }
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), 'error')
+      pushToast(formatCatalogError(err), 'error')
     } finally {
       setBusy(false)
     }
@@ -596,7 +604,7 @@ export function ExtensionsSettingsSection({
       closeForm()
       pushToast(`已删除 MCP 服务器 ${id}`, 'info')
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), 'error')
+      pushToast(formatCatalogError(err), 'error')
     } finally {
       setBusy(false)
     }
@@ -624,34 +632,32 @@ export function ExtensionsSettingsSection({
         <h4 className="dsh-cfg-editor-title">{formTitle}</h4>
       </div>
 
-      <div className="dsh-cfg-field-pair">
-        <label className="dsh-cfg-field">
-          <span className="dsh-cfg-label">服务器 ID</span>
-          <input
-            value={draft.id}
-            disabled={busy || serverId !== null}
-            onChange={e => setDraft({ ...draft, id: e.target.value })}
-            placeholder="context7"
-            className="dsh-cfg-input dsh-cfg-input--mono"
-          />
-        </label>
-        <div className="dsh-cfg-field">
-          <span className="dsh-cfg-label">传输方式</span>
-          <SettingsSegmentedControl
-            id={`mcp-transport-${serverId ?? 'new'}`}
-            label="传输方式"
-            value={draft.transport}
-            disabled={busy}
-            options={[
-              { value: 'stdio', label: '本地命令 (STDIO)' },
-              { value: 'streamable_http', label: '远程服务 (Streamable HTTP)' },
-            ]}
-            onChange={next => {
-              setDraft({ ...draft, transport: next })
-              setProblems([])
-            }}
-          />
-        </div>
+      <label className="dsh-cfg-field">
+        <span className="dsh-cfg-label">服务器 ID</span>
+        <input
+          value={draft.id}
+          disabled={busy || serverId !== null}
+          onChange={e => setDraft({ ...draft, id: e.target.value })}
+          placeholder="context7"
+          className="dsh-cfg-input dsh-cfg-input--mono"
+        />
+      </label>
+      <div className="dsh-cfg-field">
+        <span className="dsh-cfg-label">传输方式</span>
+        <SettingsSegmentedControl
+          id={`mcp-transport-${serverId ?? 'new'}`}
+          label="传输方式"
+          value={draft.transport}
+          disabled={busy}
+          options={[
+            { value: 'stdio', label: '本地命令 (STDIO)' },
+            { value: 'streamable_http', label: '远程服务 (Streamable HTTP)' },
+          ]}
+          onChange={next => {
+            setDraft({ ...draft, transport: next })
+            setProblems([])
+          }}
+        />
       </div>
 
       {draft.transport === 'stdio' ? (
@@ -851,7 +857,7 @@ export function ExtensionsSettingsSection({
     <div className="dsh-cfg-section">
       <SettingsSegmentedControl
         id="extensions-subtab"
-        label="MCP 与插件视图"
+        label="MCP、Skill 与插件视图"
         value={subTab}
         options={[
           { value: 'installed', label: '已配置' },
@@ -1125,9 +1131,16 @@ export function ExtensionsSettingsSection({
           </div>
 
           {mcpError && (
-            <p className="dsh-cfg-error" role="alert">
-              加载开源目录失败：{mcpError}
-            </p>
+            <div className="dsh-cfg-banner" role="alert">
+              <span className="dsh-cfg-error">{mcpError}</span>
+              <button
+                type="button"
+                onClick={() => void loadMcpCatalog(mcpQuery, mcpSource)}
+                className="dsh-cfg-btn-sm dsh-cfg-btn--outline ml-auto"
+              >
+                重试
+              </button>
+            </div>
           )}
 
           {!mcpLoading && mcpCatalogItems.length === 0 ? (
@@ -1319,9 +1332,16 @@ export function ExtensionsSettingsSection({
           </div>
 
           {skillError && (
-            <p className="dsh-cfg-error" role="alert">
-              加载开源 Skills 失败：{skillError}
-            </p>
+            <div className="dsh-cfg-banner" role="alert">
+              <span className="dsh-cfg-error">{skillError}</span>
+              <button
+                type="button"
+                onClick={() => void loadSkillCatalog(skillQuery, skillSource)}
+                className="dsh-cfg-btn-sm dsh-cfg-btn--outline ml-auto"
+              >
+                重试
+              </button>
+            </div>
           )}
 
           {!skillLoading && skillCatalogItems.length === 0 ? (

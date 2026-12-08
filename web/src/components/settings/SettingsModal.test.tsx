@@ -196,7 +196,7 @@ describe('SettingsModal (DSH unified grouped-row shell)', () => {
     expect(screen.getByRole('button', { name: '通用与外观' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '模型与 Provider' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '工作台' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'MCP 与插件' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'MCP、Skill 与插件' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '长期记忆' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '远程与局域网' })).toBeInTheDocument()
 
@@ -222,7 +222,7 @@ describe('SettingsModal (DSH unified grouped-row shell)', () => {
     expect(useWorkbenchSettingsStore.getState().minimap).toBe(false)
 
     // Check Extensions section renders scope badge
-    fireEvent.click(screen.getByRole('button', { name: 'MCP 与插件' }))
+    fireEvent.click(screen.getByRole('button', { name: 'MCP、Skill 与插件' }))
     await waitFor(() => {
       expect(screen.getByText('demo-skill')).toBeInTheDocument()
       expect(screen.getByText('项目')).toBeInTheDocument()
@@ -277,7 +277,7 @@ describe('SettingsModal (DSH unified grouped-row shell)', () => {
     const fetchMock = vi.mocked(fetch)
     render(<SettingsModal workspaceId="w1" onRefreshBootstrap={vi.fn(async () => {})} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'MCP 与插件' }))
+    fireEvent.click(screen.getByRole('button', { name: 'MCP、Skill 与插件' }))
     await waitFor(() => {
       expect(screen.getByText('demo-skill')).toBeInTheDocument()
     })
@@ -311,7 +311,7 @@ describe('SettingsModal (DSH unified grouped-row shell)', () => {
     const fetchMock = vi.mocked(fetch)
     render(<SettingsModal workspaceId="w1" onRefreshBootstrap={vi.fn(async () => {})} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'MCP 与插件' }))
+    fireEvent.click(screen.getByRole('button', { name: 'MCP、Skill 与插件' }))
     await waitFor(() => {
       expect(screen.getByText('demo-skill')).toBeInTheDocument()
     })
@@ -361,7 +361,7 @@ describe('SettingsModal (DSH unified grouped-row shell)', () => {
     const fetchMock = vi.mocked(fetch)
     render(<SettingsModal workspaceId="w1" onRefreshBootstrap={vi.fn(async () => {})} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'MCP 与插件' }))
+    fireEvent.click(screen.getByRole('button', { name: 'MCP、Skill 与插件' }))
     await waitFor(() => {
       expect(screen.getByText('demo-skill')).toBeInTheDocument()
     })
@@ -394,6 +394,41 @@ describe('SettingsModal (DSH unified grouped-row shell)', () => {
       expect(body.repo).toBe('anthropics/skills')
       expect(body.skill_id).toBe('frontend-design')
       expect(body.scope).toBe('project')
+    })
+  })
+
+  it('shows actionable restart guidance and retry button on 404 API route not found', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/mcp/catalog')) {
+          return new Response(JSON.stringify({ detail: 'API route not found' }), {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        if (url.includes('/mcp')) {
+          return new Response(JSON.stringify({ servers: {}, states: {} }))
+        }
+        if (url.includes('/extensions')) {
+          return new Response(JSON.stringify([]))
+        }
+        return new Response(JSON.stringify({}))
+      }),
+    )
+
+    render(<SettingsModal workspaceId="w1" onRefreshBootstrap={vi.fn(async () => {})} />)
+    fireEvent.click(screen.getByRole('button', { name: 'MCP、Skill 与插件' }))
+    fireEvent.click(screen.getByRole('tab', { name: '开源 MCP' }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          '当前后端服务尚未加载最新的开源目录接口，请重启 pnpm desktop:dev 或 windcode web 后重试。',
+        ),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
     })
   })
 })
