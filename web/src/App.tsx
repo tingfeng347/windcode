@@ -79,6 +79,7 @@ export function App() {
   const createWorktreeWorkspace = useWorkspaceStore(s => s.createWorktreeWorkspace)
   const setSelectedModel = useWorkspaceStore(s => s.setSelectedModel)
   const setPermissionMode = useWorkspaceStore(s => s.setPermissionMode)
+  const clearWsError = useWorkspaceStore(s => s.clearError)
 
   const sessions = useSessionStore(s => s.sessions)
   const sessionQuery = useSessionStore(s => s.query)
@@ -166,7 +167,7 @@ export function App() {
     if (!workspace) return
     resetIdeTabs()
     ensureWorkspaceTab(workspace.id)
-    void fetchSessions(workspace.id)
+    void fetchSessions(workspace.id).catch(() => {})
     void fetchExtensions(workspace.id).catch(() => {})
     void fetchTraces(workspace.id).catch(() => {})
   }, [workspace, resetIdeTabs, ensureWorkspaceTab, fetchSessions, fetchExtensions, fetchTraces])
@@ -272,7 +273,9 @@ export function App() {
       () => wsSeqRef.current,
       {
         onStateChange(st) {
-          setConnected(st === 'connected')
+          const isConnected = st === 'connected'
+          setConnected(isConnected)
+          if (isConnected) clearWsError()
         },
         onMessage(raw) {
           const seq = raw.stream_sequence
@@ -284,7 +287,7 @@ export function App() {
             updateRuntimeStatus(sid, String(payload.status ?? 'idle'))
           } else if (type === 'run.finished') {
             if (sid) updateRuntimeStatus(sid, 'idle')
-            void fetchSessions(workspace.id)
+            void fetchSessions(workspace.id).catch(() => {})
             void refreshGitInfo()
           } else if (type === 'provider.changed' || type === 'extensions.changed') {
             void loadWorkspace(workspace.id)
@@ -294,7 +297,7 @@ export function App() {
     )
     sock.connect()
     return () => sock.close()
-  }, [workspace, updateRuntimeStatus, fetchSessions, refreshGitInfo, loadWorkspace])
+  }, [workspace, updateRuntimeStatus, fetchSessions, refreshGitInfo, loadWorkspace, clearWsError])
 
   // Active Session WebSocket with sync_state & heartbeat
   const sessionSocketRef = useRef<ResilientWebSocket | null>(null)
@@ -415,6 +418,7 @@ export function App() {
 
   const handleSend = async (mode: 'start' | 'steer' | 'queue') => {
     if (!workspace || !prompt.trim()) return
+    clearWsError()
     const text = prompt.trim()
     setPrompt('')
     if (text.startsWith('/')) {

@@ -155,3 +155,31 @@ def test_web_delete_single_session_and_rejects_missing_or_traversal(tmp_path: Pa
         assert app_service.delete("..") is False
         assert app_service.delete("a/b") is False
         assert app_service.delete(".archive") is False
+
+
+def test_web_loopback_cors_wraps_preflight_and_error_responses(tmp_path: Path) -> None:
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    app = create_web_app(
+        initial_workspace=workspace,
+        web_root=tmp_path / "web",
+        state_root=tmp_path / "state",
+    )
+
+    with TestClient(app) as client:
+        preflight = client.options(
+            "/api/v1/workspaces",
+            headers={
+                "Origin": "http://127.0.0.1:5173",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers.get("access-control-allow-origin") == "http://127.0.0.1:5173"
+
+        not_found = client.get(
+            "/api/v1/workspaces/missing-ws/commands",
+            headers={"Origin": "http://127.0.0.1:5173"},
+        )
+        assert not_found.status_code == 404
+        assert not_found.headers.get("access-control-allow-origin") == "http://127.0.0.1:5173"
