@@ -1,7 +1,7 @@
 <h1 align="center">Windcode</h1>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tingfeng347/windcode/master/assets/windcode-neon-wind-core.svg" width="260" alt="Windcode Logo">
+  <img src="assets/windcode-neon-wind-core.svg" width="180" alt="Windcode Logo">
 </p>
 
 <p align="center">
@@ -213,14 +213,16 @@ uv sync --frozen --all-groups
 uv run windcode .
 ```
 
-Web 前端位于 `web/`（React 18 + TypeScript + Tailwind v4 + Zustand + Vite，支持 6 套主题、六合一右工作台、Plan Mode 审批、运行中 Steering、`Cmd+K` 全局检索与可选远程 Token 配对），桌面壳位于 `desktop/`（Electron）：
+Web 前端位于 `web/`（React 18 + TypeScript + Tailwind CSS v4 + Zustand + Vite），支持浅色 / 深色 / 护眼与多套主题切换、五合一右侧抽屉（**文件 / 变更 / 终端 / 子智能体 / 追踪**）、单会话及工作区管理、Plan Mode 审批、运行中 Steering、`Cmd+K` 全局检索与可选远程 Token 配对；按 `Shift+Cmd/Ctrl+V` 可一键切换至 `workbench-host/` 驱动的 VS Code 工作台模式（Monaco Editor、Git 分栏 Diff/Review、多标签 PTY 终端与内置对话栏）。桌面壳位于 `desktop/`（Electron + 双引擎网关代理）：
 
 ```bash
 pnpm install
-pnpm web:dev       # API :8765 + Vite :5173
-pnpm web:build     # 构建到 src/windcode/web/static/
+pnpm workbench:build # 构建 workbench-host Node 宿主服务
+pnpm workbench:test
+pnpm web:dev         # API :8765 + Vite :5173
+pnpm web:build       # 构建到 src/windcode/web/static/
 pnpm web:test
-pnpm desktop:dev   # 启动 Vite + Electron 桌面工作台
+pnpm desktop:dev     # 启动 Vite + Electron 桌面工作台（双引擎代理）
 pnpm desktop:test
 pnpm desktop:package
 ```

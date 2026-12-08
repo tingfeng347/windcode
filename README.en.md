@@ -1,6 +1,10 @@
 <h1 align="center">Windcode</h1>
 
 <p align="center">
+  <img src="assets/windcode-neon-wind-core.svg" width="180" alt="Windcode Logo">
+</p>
+
+<p align="center">
   <em>A safe, extensible terminal coding agent that understands real repositories, edits code, runs commands, and verifies its work.</em>
 </p>
 
@@ -155,7 +159,7 @@ uv run windcode /path/to/project
 
 ### Web workbench & Harness Server
 
-Windcode ships a redesigned browser workbench and headless Harness Server alongside the TUI, featuring 6 curated themes (`system` auto-follow, `white`, `paper`, `celadon`, `ink`, `midnight`, `graphite`), a 6-in-1 right workbench (**Changes**, **Files**, **Terminal**, **Preview**, **Agents**, **Traces**), Plan Mode approval, mid-turn steering, `Cmd+K` search, and optional Remote/LAN Token authentication.
+Windcode ships a redesigned browser workbench and headless Harness Server alongside the TUI, featuring 6 curated themes (`system` auto-follow, `white`, `paper`, `celadon`, `ink`, `midnight`, `graphite`), a 5-tab right sidebar (**Files**, **Changes**, **Terminal**, **Agents**, **Traces**), single-session and workspace management, a toggleable VS Code Workbench mode (`Shift+Cmd/Ctrl+V`) powered by `workbench-host/` (Monaco Editor, Git diff & review, multi-tab PTY terminal, and embedded conversation panel), Plan Mode approval, mid-turn steering, `Cmd+K` search, and optional Remote/LAN Token authentication.
 
 #### From an install
 
@@ -175,12 +179,16 @@ Use `--port` to select another port and `--no-open` to disable automatic browser
 
 #### From source (full-stack dev)
 
-The repo root is a pnpm workspace (`pnpm-workspace.yaml` includes `web/` and `desktop/`). Frontend sources live in `web/` and build into `src/windcode/web/static/`, served directly by the Python backend.
+The repo root is a pnpm workspace (`pnpm-workspace.yaml` includes `web/`, `desktop/`, and `workbench-host/`). Frontend sources live in `web/` and build into `src/windcode/web/static/`, served directly by the Python backend.
 
 ```bash
 # Install dependencies
 uv sync --frozen --all-groups
 pnpm install
+
+# Build and test workbench-host
+pnpm workbench:build
+pnpm workbench:test
 
 # Option 1: full-stack dev (backend :8765 + Vite HMR :5173)
 pnpm web:dev
@@ -196,7 +204,7 @@ pnpm web:test
 (`127.0.0.1:5173`) together; Vite proxies `/api` and WebSocket traffic to the backend, so open
 `http://127.0.0.1:5173` for hot-reloading frontend edits without restarting the backend.
 
-Frontend stack: React 18 + TypeScript + Tailwind CSS v4 + Zustand + Vite, Shiki for code highlighting, xterm.js for embedded PTY terminal, marked + KaTeX + Mermaid for rich Markdown rendering, and lucide-react for icons.
+Frontend stack: React 18 + TypeScript + Tailwind CSS v4 + Zustand + Vite, Monaco Editor + `workbench-host`, Shiki for code highlighting, xterm.js for embedded PTY terminal, marked + KaTeX + Mermaid for rich Markdown rendering, and lucide-react for icons.
 
 #### Data and security
 
@@ -206,13 +214,13 @@ in the Web workspace registry. Remote/LAN access tokens are hashed (SHA-256) in 
 
 ### Desktop application (Electron)
 
-Windcode ships a cross-platform Electron desktop shell under `desktop/` that reuses the same Web workbench and automatically discovers your local `windcode` / `uv` Python sidecar (without bundling a heavy Python runtime):
+Windcode ships a cross-platform Electron desktop shell under `desktop/` that reuses the same Web & VS Code workbench and automatically discovers your local `windcode` / `uv` Python sidecar plus `workbench-host` behind a dual-engine proxy (without bundling a heavy Python runtime):
 
 ```bash
 # Launch via Python CLI (auto-discovers packaged app or desktop/ workspace)
 uv run windcode desktop /path/to/project
 
-# Or launch Electron dev mode directly (Vite HMR + Python sidecar)
+# Or launch Electron dev mode directly (Vite HMR + dual-engine Python/Node sidecars)
 pnpm desktop:dev
 
 # Run desktop unit tests / build / package installers (DMG / NSIS / AppImage)
@@ -221,7 +229,7 @@ pnpm desktop:build
 pnpm desktop:package
 ```
 
-`desktop/` manages sidecar lifecycle (`/health` polling, log ring buffer, clean `SIGTERM` shutdown on exit), exposes native directory picker / external link helpers via `window.desktopHost`, and enables `<webview>` preview inside the workbench.
+`desktop/` manages sidecar lifecycles (`/health` polling, log ring buffer, clean `SIGTERM` shutdown on exit), exposes native directory picker / external link helpers via `window.desktopHost`, and serves both Harness API (`/api/*`) and VS Code workbench assets (`/dsh-vscode/*`) over one loopback proxy.
 
 ### Container image
 
