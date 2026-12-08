@@ -61,7 +61,7 @@ export function setAuthRequiredHandler(handler: ((err: AuthRequiredError) => voi
   onAuthRequiredHandler = handler
 }
 
-const RETRY_DELAYS_MS = [150, 400]
+const RETRY_DELAYS_MS = [150, 400, 1_000, 2_000]
 
 function isIdempotentMethod(method: string | undefined): boolean {
   const normalized = (method ?? 'GET').toUpperCase()
@@ -82,38 +82,43 @@ function extractErrorMessage(text: string): string {
   return trimmed
 }
 
+function networkError(method: string, path: string): Error {
+  const endpoint = path.split('?', 1)[0]
+  return new Error(`无法连接 Windcode 服务（${method} ${endpoint}），请检查服务连接后重试`)
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getAuthToken()
   const headers = new Headers(init?.headers)
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`)
   }
-  const url = `${getServerBaseUrl()}${path}`
   const canRetry = isIdempotentMethod(init?.method)
-  let response: Response | undefined
+  const url = `${getServerBaseUrl()}${path}`
   for (let attempt = 0; ; attempt += 1) {
     try {
-      response = await fetch(url, { ...init, headers })
-      break
-    } catch (err) {
-      const transient = err instanceof TypeError && !init?.signal?.aborted
-      if (!canRetry || !transient || attempt >= RETRY_DELAYS_MS.length) {
+      const response = await fetch(url, { ...init, headers })
+      if (response.status === 401 || response.status === 403) {
+        const text = (await response.text()) || response.statusText
+        const err = new AuthRequiredError(response.status, text)
+        onAuthRequiredHandler?.(err)
         throw err
       }
-      await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+      if (!response.ok) {
+        const text = await response.text()
+        throw new Error(extractErrorMessage(text) || response.statusText)
+      }
+      return (await response.json()) as T
+    } catch (err) {
+      const transient = err instanceof TypeError && !init?.signal?.aborted
+      if (!transient) throw err
+      if (canRetry && attempt < RETRY_DELAYS_MS.length) {
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+        continue
+      }
+      throw networkError((init?.method ?? 'GET').toUpperCase(), path)
     }
   }
-  if (response.status === 401 || response.status === 403) {
-    const text = (await response.text()) || response.statusText
-    const err = new AuthRequiredError(response.status, text)
-    onAuthRequiredHandler?.(err)
-    throw err
-  }
-  if (!response.ok) {
-    const text = await response.text()
-    throw new Error(extractErrorMessage(text) || response.statusText)
-  }
-  return (await response.json()) as T
 }
 
 export function jsonBody(method: string, body?: unknown): RequestInit {
