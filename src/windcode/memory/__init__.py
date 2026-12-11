@@ -25,10 +25,11 @@ from windcode.memory.refiner import (
     refine_memory,
 )
 from windcode.memory.security import SensitiveMemoryError, contains_sensitive_data
-from windcode.memory.service import MemoryService
+from windcode.memory.service import ConsolidationReport, MemoryService
 from windcode.memory.store import MemoryStore, project_identifier
 
 __all__ = [
+    "ConsolidationReport",
     "ExperienceAssessment",
     "MemoryActivation",
     "MemoryKind",

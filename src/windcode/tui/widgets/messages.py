@@ -15,10 +15,12 @@ from windcode.domain.events import (
     ModelFallback,
     ModelRetrying,
     ModelStarted,
+    PlanProposed,
     ReasoningStatus,
     RunCancelled,
     RunCompleted,
     RunFailed,
+    SteeringInjected,
     TextDeltaEvent,
     ToolStarted,
 )
@@ -307,6 +309,10 @@ class MessageStream(VerticalScroll):
             and event.details.get("policy") == "conflict_pending"
         ):
             await self.add_system_message("检测到与已有记忆冲突,已暂存待确认")
+        elif isinstance(event, SteeringInjected):
+            await self.add_system_message(f"已注入补充指令: {event.text}")
+        elif isinstance(event, PlanProposed):
+            await self.add_system_message(f"已提交执行计划: {event.title}")
         elif isinstance(event, RunCompleted):
             await self.finish_run()
         elif isinstance(event, RunFailed):

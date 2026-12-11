@@ -15,6 +15,7 @@ _TASK_NAME = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 
 class SubagentRole(StrEnum):
     RESEARCHER = "researcher"
+    PLANNER = "planner"
     WORKER = "worker"
     VERIFIER = "verifier"
 

@@ -6,10 +6,17 @@ from dataclasses import dataclass
 from typing import Any, cast
 from uuid import uuid4
 
-from windcode.context import TokenEstimator, compact_context, truncate_context
+from windcode.context import (
+    ContextBudget,
+    TokenEstimator,
+    compact_context,
+    micro_compact_context,
+    truncate_context,
+)
 from windcode.domain.errors import WindcodeError
 from windcode.domain.events import (
     ContextCompacted,
+    ContextUsageUpdated,
     ModelFallback,
     ModelRetrying,
     ModelStarted,
@@ -152,6 +159,25 @@ class ModelTurnRunner:
             max_output_tokens=self._model.max_output_tokens,
         )
 
+    async def _publish_context_usage(
+        self,
+        budget: ContextBudget,
+        *,
+        message_count: int,
+        compaction_stage: str,
+        cached_tokens: int = 0,
+    ) -> None:
+        await self._event_bus.publish(
+            ContextUsageUpdated(
+                **self._event_fields(),
+                used_tokens=budget.estimated_tokens,
+                max_tokens=budget.window_tokens,
+                cached_tokens=cached_tokens,
+                message_count=message_count,
+                compaction_stage=compaction_stage,
+            )
+        )
+
     async def _prepare_request(
         self,
         messages: tuple[Message, ...],
@@ -176,7 +202,25 @@ class ModelTurnRunner:
             return messages, request
 
         before = estimator.estimate(request)
-        if not (before.should_compact or self._control.consume_compaction_request()):
+        manual_compact = self._control.consume_compaction_request()
+        stage = "none"
+        if before.should_micro_compact and not manual_compact:
+            micro = micro_compact_context(
+                messages,
+                self._context.artifact_store,
+                preserve_recent_turns=min(self._context.preserve_recent_turns, 6),
+            )
+            if micro.changed:
+                messages = micro.messages
+                request = self._request(messages, extension_messages)
+                before = estimator.estimate(request)
+                stage = "micro"
+        if not (before.should_compact or manual_compact):
+            await self._publish_context_usage(
+                before,
+                message_count=len(request.messages),
+                compaction_stage=stage,
+            )
             return messages, request
         if self._observers.compact is not None:
             await self._observers.compact("before")
@@ -198,6 +242,11 @@ class ModelTurnRunner:
         if not compacted.compacted:
             if self._observers.compact is not None:
                 await self._observers.compact("error")
+            await self._publish_context_usage(
+                before,
+                message_count=len(request.messages),
+                compaction_stage=stage,
+            )
             return messages, request
 
         messages = compacted.messages
@@ -210,6 +259,11 @@ class ModelTurnRunner:
                 after_tokens=after.estimated_tokens,
             ),
             durable=True,
+        )
+        await self._publish_context_usage(
+            after,
+            message_count=len(request.messages),
+            compaction_stage="checkpoint",
         )
         if self._observers.compact is not None:
             await self._observers.compact("after")

@@ -20,6 +20,8 @@ from windcode.config import AppConfig, PermissionMode, ProviderConfig, default_u
 from windcode.domain.events import (
     ApprovalRequested,
     ApprovalResponse,
+    PlanProposed,
+    PlanResponse,
     SubagentEvent,
     ToolFinished,
     ToolProgress,
@@ -564,6 +566,17 @@ class WindcodeApp(App[None]):
                 elif isinstance(event, UserInputRequested):
                     await messages.begin_block()
                     await messages.mount(QuestionWidget(event))
+                elif isinstance(event, PlanProposed):
+                    await handle.respond(
+                        PlanResponse(
+                            event.request_id,
+                            "reject",
+                            feedback=(
+                                "TUI 暂不支持交互式计划审批卡片, "
+                                "请在回复中展示完整计划并等待用户确认。"
+                            ),
+                        )
+                    )
                 elif isinstance(event, SubagentEvent):
                     if self.subagent_group is None or not self.subagent_group.is_attached:
                         await messages.begin_block()

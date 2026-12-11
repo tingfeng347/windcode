@@ -35,6 +35,15 @@ ROLE_POLICIES: dict[SubagentRole, RolePolicy] = {
         allowed_kinds=frozenset({SubagentTaskKind.READ}),
         system_instructions="Explore the workspace and return evidence without modifying files.",
     ),
+    SubagentRole.PLANNER: RolePolicy(
+        role=SubagentRole.PLANNER,
+        default_tools=_READ_TOOLS,
+        allowed_kinds=frozenset({SubagentTaskKind.READ}),
+        system_instructions=(
+            "Analyze the codebase and produce a concrete implementation plan "
+            "without modifying files."
+        ),
+    ),
     SubagentRole.WORKER: RolePolicy(
         role=SubagentRole.WORKER,
         default_tools=_WRITE_TOOLS,

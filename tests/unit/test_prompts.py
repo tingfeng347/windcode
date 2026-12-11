@@ -3,7 +3,7 @@ from pathlib import Path
 from windcode.config import DelegationMode, PermissionMode
 from windcode.extensions.skills.tools import SkillSearchResult
 from windcode.instructions import InstructionBlock
-from windcode.runtime.prompts import build_system_prompt
+from windcode.runtime.prompts import PromptParts, build_prompt_parts, build_system_prompt
 from windcode.tools import create_builtin_registry
 
 
@@ -147,3 +147,31 @@ def test_prompt_routes_explicit_memory_queries_to_memory_tools(tmp_path: Path) -
     )
     assert "长期记忆已禁用或不可用" in disabled
     assert "不得搜索工作区文件" in disabled
+
+
+def test_prompt_parts_keep_static_prefix_stable_and_avoid_schema_duplication(
+    tmp_path: Path,
+) -> None:
+    registry = create_builtin_registry()
+    read_desc = next(s.description for s in registry.schemas() if s.name == "read_file")
+    first: PromptParts = build_prompt_parts(
+        workspace=tmp_path,
+        permission_mode=PermissionMode.DEFAULT,
+        instructions=(),
+        tools=registry,
+        memory_context="",
+    )
+    second: PromptParts = build_prompt_parts(
+        workspace=tmp_path,
+        permission_mode=PermissionMode.PLAN,
+        instructions=(),
+        tools=registry,
+        skills=(SkillSearchResult("skill:review", "review", "Review code", "user:x", None),),
+        mcp_direct_servers=("tavily",),
+        memory_context="## Memo\nUse pytest",
+    )
+
+    assert first.static_prefix == second.static_prefix
+    assert read_desc not in first.static_prefix
+    assert "非 ASCII 字符" not in first.joined()
+    assert "submit_plan" in second.dynamic_suffix

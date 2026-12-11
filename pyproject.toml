@@ -43,9 +43,6 @@ dependencies = [
     "websockets>=15.0,<16",
 ]
 
-[project.optional-dependencies]
-desktop = ["pywebview>=5.0,<6"]
-
 [project.scripts]
 windcode = "windcode.cli:main"
 
@@ -64,8 +61,12 @@ exclude = [
     "/.venv*",
     "/.windcode",
     "/build",
+    "/desktop/electron-dist",
+    "/desktop/node_modules",
+    "/desktop/release",
     "/dist",
     "/spec",
+    "/web/node_modules",
 ]
 
 [tool.hatch.build.targets.wheel]

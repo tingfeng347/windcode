@@ -15,6 +15,7 @@ from windcode.extensions.service import ExtensionService
 from windcode.extensions.skills.tools import SkillSearchResult
 from windcode.extensions.state import ManagementAuditRecord
 from windcode.memory import (
+    ConsolidationReport,
     MemoryActivation,
     MemoryKind,
     MemoryRecord,
@@ -31,6 +32,7 @@ from windcode.tools import ToolRegistry
 __all__ = [
     "CapabilityRecord",
     "CommandRoute",
+    "ConsolidationReport",
     "EventRecord",
     "ExtensionScope",
     "ExtensionService",

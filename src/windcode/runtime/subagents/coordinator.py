@@ -124,6 +124,8 @@ class SubagentCoordinator:
         self._completion: dict[str, asyncio.Future[SubagentResult]] = {}
         self._startup: dict[str, asyncio.Future[None]] = {}
         self._usage: dict[str, Usage] = {}
+        self._tool_counts: dict[str, int] = {}
+        self._recent_activities: dict[str, list[str]] = {}
         self._queue: deque[str] = deque()
         self._active = 0
         self._closed = False
@@ -176,6 +178,31 @@ class SubagentCoordinator:
 
     def list(self) -> tuple[SubagentRecord, ...]:
         return sort_subagent_records(tuple(self._records.values()))
+
+    def snapshots(self) -> tuple[dict[str, object], ...]:
+        items: list[dict[str, object]] = []
+        for record in self.list():
+            usage = self._usage.get(record.subagent_id, Usage())
+            items.append(
+                {
+                    "subagent_id": record.subagent_id,
+                    "task_name": record.spec.task_name,
+                    "role": record.spec.role.value,
+                    "kind": record.spec.kind.value,
+                    "status": record.status.value,
+                    "branch": record.branch,
+                    "tool_calls": self._tool_counts.get(record.subagent_id, 0),
+                    "usage": {
+                        "input_tokens": usage.input_tokens,
+                        "output_tokens": usage.output_tokens,
+                        "cache_read_tokens": usage.cache_read_tokens,
+                        "cache_write_tokens": usage.cache_write_tokens,
+                    },
+                    "recent_activities": list(self._recent_activities.get(record.subagent_id, [])),
+                    "error_message": record.error_message,
+                }
+            )
+        return tuple(items)
 
     def collaboration(self, subagent_id: str) -> BoundSubagentCollaboration:
         return BoundSubagentCollaboration(self, subagent_id)
@@ -663,13 +690,22 @@ class SubagentCoordinator:
                     summary="usage updated",
                     activity="model usage",
                     usage=event.usage,
+                    tool_calls=self._tool_counts.get(record.subagent_id, 0),
                 )
             elif isinstance(event, ToolStarted):
+                count = self._tool_counts.get(record.subagent_id, 0) + 1
+                self._tool_counts[record.subagent_id] = count
+                activities = self._recent_activities.setdefault(record.subagent_id, [])
+                activities.append(event.tool_name)
+                if len(activities) > 5:
+                    del activities[:-5]
                 await self._publish_record_event(
                     record,
                     SubagentProgress,
                     summary="tool started",
                     activity=event.tool_name,
+                    usage=self._usage.get(record.subagent_id, Usage()),
+                    tool_calls=count,
                 )
             elif isinstance(event, ReasoningStatus):
                 reasoning += event.status

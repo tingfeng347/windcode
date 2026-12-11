@@ -94,8 +94,50 @@ def build_sandbox_parser() -> argparse.ArgumentParser:
 def build_web_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="windcode web", description="Windcode Web workspace")
     parser.add_argument("workspace", nargs="?", type=Path, default=Path.cwd())
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--remote", action="store_true", help="enable remote/LAN token auth")
     parser.add_argument("--no-open", action="store_true", help="do not open the browser")
+    return parser
+
+
+def build_server_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="windcode server",
+        description="Windcode headless Harness Server",
+    )
+    parser.add_argument("workspace", nargs="?", type=Path, default=Path.cwd())
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--remote", action="store_true", help="enable remote/LAN token auth")
+    parser.add_argument("--token-create", metavar="NAME", help="create a named remote token")
+    parser.add_argument("--token-list", action="store_true", help="list remote tokens")
+    parser.add_argument("--token-revoke", metavar="ID", help="revoke a remote token by id")
+    parser.add_argument("--pair", action="store_true", help="print a one-time pairing code")
+    return parser
+
+
+def build_run_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="windcode run",
+        description="Run a headless one-shot agent task",
+    )
+    parser.add_argument("prompt", help="task prompt to execute")
+    parser.add_argument("--workspace", type=Path, default=Path.cwd())
+    parser.add_argument("--config", type=Path, help="explicit TOML configuration file")
+    parser.add_argument("--model", help="provider alias or model override")
+    parser.add_argument("--resume", metavar="SESSION_ID", help="resume an existing session")
+    parser.add_argument(
+        "--permission-mode",
+        choices=tuple(mode.value for mode in PermissionMode),
+        help="initial permission mode",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="emit events as NDJSON lines",
+    )
     return parser
 
 
@@ -109,8 +151,117 @@ def _run_web(argv: Sequence[str]) -> int:
         raise ConfigError("web port", "port must be between 1 and 65535")
     from windcode.web.server import run_web_server
 
-    run_web_server(workspace, port=port, open_browser=not bool(namespace.no_open))
+    host = str(namespace.host)
+    remote = bool(namespace.remote)
+    if host == "127.0.0.1" and not remote:
+        run_web_server(workspace, port=port, open_browser=not bool(namespace.no_open))
+    else:
+        run_web_server(
+            workspace,
+            host=host,
+            port=port,
+            open_browser=not bool(namespace.no_open),
+            remote=remote,
+        )
     return 0
+
+
+def _run_server(argv: Sequence[str]) -> int:
+    namespace = build_server_parser().parse_args(argv)
+    from windcode.config import default_user_storage_root
+    from windcode.web.auth import RemoteAuthStore, detect_lan_ip
+
+    auth_store = RemoteAuthStore(default_user_storage_root() / "web" / "remote_auth.json")
+    if namespace.token_create:
+        record, plaintext = auth_store.create_token(str(namespace.token_create))
+        print(json.dumps({"id": record.token_id, "name": record.name, "token": plaintext}))
+        return 0
+    if namespace.token_list:
+        print(json.dumps([record.to_public_dict() for record in auth_store.list_tokens()]))
+        return 0
+    if namespace.token_revoke:
+        if not auth_store.revoke_token(str(namespace.token_revoke)):
+            raise ConfigError("token", f"unknown token id: {namespace.token_revoke}")
+        print(json.dumps({"revoked": str(namespace.token_revoke)}))
+        return 0
+    if namespace.pair:
+        challenge = auth_store.create_pairing_code()
+        lan_ip = detect_lan_ip() or "127.0.0.1"
+        print(
+            json.dumps(
+                {
+                    "code": challenge.code,
+                    "expires_at": challenge.expires_at.isoformat(),
+                    "connect_url": f"http://{lan_ip}:{int(namespace.port)}/?pair={challenge.code}",
+                }
+            )
+        )
+        return 0
+
+    workspace: Path = namespace.workspace.expanduser().resolve()
+    if not workspace.is_dir():
+        raise ConfigError(workspace, "workspace is not a directory")
+    port = int(namespace.port)
+    if not 1 <= port <= 65535:
+        raise ConfigError("server port", "port must be between 1 and 65535")
+    from windcode.web.server import run_web_server
+
+    run_web_server(
+        workspace,
+        host=str(namespace.host),
+        port=port,
+        open_browser=False,
+        remote=bool(namespace.remote),
+    )
+    return 0
+
+
+async def _run_headless(argv: Sequence[str]) -> int:
+    namespace = build_run_parser().parse_args(argv)
+    workspace: Path = namespace.workspace.expanduser().resolve()
+    if not workspace.is_dir():  # noqa: ASYNC240 - CLI startup check before event loop tasks
+        raise ConfigError(workspace, "workspace is not a directory")
+    options = CLIOptions(
+        workspace=workspace,
+        config_file=namespace.config,
+        model=namespace.model,
+        resume_session=namespace.resume,
+        permission_mode=(
+            PermissionMode(namespace.permission_mode)
+            if namespace.permission_mode is not None
+            else None
+        ),
+        sandbox_enabled=None,
+    )
+    config = resolve_config(options)
+    from windcode.domain.events import (
+        RunRequest,
+        TextDeltaEvent,
+        event_to_dict,
+    )
+    from windcode.sdk import Windcode
+
+    async with Windcode.open(config, workspace=workspace) as client:
+        handle = client.start_run(
+            RunRequest(
+                prompt=str(namespace.prompt),
+                workspace=workspace,
+                session_id=options.resume_session,
+                model=options.model,
+                permission_mode=(
+                    None if options.permission_mode is None else options.permission_mode.value
+                ),
+            )
+        )
+        async for event in handle:
+            if namespace.json_output:
+                print(json.dumps(event_to_dict(event), ensure_ascii=False, default=str), flush=True)
+            elif isinstance(event, TextDeltaEvent):
+                print(event.text, end="", flush=True)
+        result = await handle.result()
+        if not namespace.json_output:
+            print()
+        return 0 if result.status == "completed" else 1
 
 
 def build_desktop_parser() -> argparse.ArgumentParser:
@@ -228,6 +379,21 @@ def run(argv: Sequence[str] | None = None) -> int:
         except (ConfigError, OSError) as exc:
             print(f"windcode: {exc}", file=sys.stderr)
             return 2
+    if arguments and arguments[0] == "server":
+        try:
+            return _run_server(arguments[1:])
+        except (ConfigError, OSError) as exc:
+            print(f"windcode: {exc}", file=sys.stderr)
+            return 2
+    if arguments and arguments[0] == "run":
+        try:
+            return asyncio.run(_run_headless(arguments[1:]))
+        except ConfigError as exc:
+            print(f"windcode: {exc}", file=sys.stderr)
+            return 2
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"windcode: {exc}", file=sys.stderr)
+            return 4
     if arguments and arguments[0] == "desktop":
         try:
             return _run_desktop(arguments[1:])
