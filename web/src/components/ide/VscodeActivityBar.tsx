@@ -10,6 +10,7 @@ import {
   Settings,
   Terminal,
 } from 'lucide-react'
+import { WindcodeLogo } from '@/components/common/WindcodeLogo'
 import { useIdeStore } from '@/stores/ideStore'
 import { useUIStore } from '@/stores/uiStore'
 
@@ -112,7 +113,7 @@ export function VscodeActivityBar() {
           title="显示 / 隐藏 Windcode 对话栏"
           onClick={toggleChat}
         >
-          <img src="/windcode-neon-wind-core.svg" alt="Windcode" className="h-[19px] w-[19px]" />
+          <WindcodeLogo className="h-[19px] w-[19px] shrink-0" />
         </button>
       </div>
 

@@ -12,7 +12,7 @@ export function TurnChangeCard({ files, verification, status }: TurnChangeCardPr
   const setActiveTab = useWorkbenchStore(s => s.setActiveTab)
 
   return (
-    <div className="my-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3 shadow-[var(--shadow-sm)]">
+    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-elevated)] p-3 shadow-[var(--shadow-sm)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
           <FileDiff size={14} className="text-[var(--accent)]" />

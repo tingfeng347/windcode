@@ -2,14 +2,17 @@ import { create } from 'zustand'
 import { applyThemeToDocument, type ThemeId, type ThemePreference } from '@/theme/themes'
 
 export type LayoutMode = 'vscode' | 'dsh'
+export type DshSubTab = 'chat' | 'trajectory' | 'context'
 
 export type SettingsSection =
-  | 'appearance'
+  | 'general'
   | 'providers'
-  | 'mcp'
+  | 'workbench'
   | 'extensions'
   | 'memory'
   | 'remote'
+
+export type LegacySettingsSection = SettingsSection | 'appearance' | 'mcp'
 
 export interface ToastMessage {
   id: string
@@ -20,6 +23,15 @@ export interface ToastMessage {
 const THEME_STORAGE_KEY = 'windcode.ui.theme'
 const SIDEBAR_WIDTH_KEY = 'windcode.ui.sidebarWidth'
 const LAYOUT_MODE_KEY = 'windcode.ui.layoutMode'
+const DEFAULT_LAYOUT_MODE_KEY = 'windcode.ui.defaultLayoutMode'
+const EDITOR_FONT_SIZE_KEY = 'windcode.ui.editorFontSize'
+
+function normalizeSettingsSection(section?: LegacySettingsSection): SettingsSection | undefined {
+  if (!section) return undefined
+  if (section === 'appearance') return 'general'
+  if (section === 'mcp') return 'extensions'
+  return section
+}
 
 function readStoredTheme(): ThemePreference {
   try {
@@ -42,6 +54,16 @@ function readStoredTheme(): ThemePreference {
   return 'system'
 }
 
+function readStoredDefaultLayoutMode(): LayoutMode {
+  try {
+    const raw = localStorage.getItem(DEFAULT_LAYOUT_MODE_KEY)
+    if (raw === 'vscode' || raw === 'dsh') return raw
+  } catch {
+    // ignore
+  }
+  return 'dsh'
+}
+
 function readStoredLayoutMode(): LayoutMode {
   try {
     const raw = localStorage.getItem(LAYOUT_MODE_KEY)
@@ -49,7 +71,7 @@ function readStoredLayoutMode(): LayoutMode {
   } catch {
     // ignore
   }
-  return 'vscode'
+  return readStoredDefaultLayoutMode()
 }
 
 function readStoredSidebarWidth(): number {
@@ -62,10 +84,23 @@ function readStoredSidebarWidth(): number {
   return 264
 }
 
+function readStoredEditorFontSize(): number {
+  try {
+    const n = Number(localStorage.getItem(EDITOR_FONT_SIZE_KEY))
+    if (Number.isFinite(n) && n >= 12 && n <= 20) return n
+  } catch {
+    // ignore
+  }
+  return 14
+}
+
 interface UIState {
   layoutMode: LayoutMode
+  defaultLayoutMode: LayoutMode
+  dshSubTab: DshSubTab
   themePreference: ThemePreference
   resolvedTheme: ThemeId
+  editorFontSize: number
   sidebarOpen: boolean
   sidebarWidth: number
   commandPaletteOpen: boolean
@@ -74,15 +109,18 @@ interface UIState {
   settingsSection: SettingsSection
   toasts: ToastMessage[]
   setLayoutMode: (mode: LayoutMode) => void
+  setDefaultLayoutMode: (mode: LayoutMode) => void
+  setDshSubTab: (tab: DshSubTab) => void
   toggleLayoutMode: () => void
   setThemePreference: (pref: ThemePreference) => void
+  setEditorFontSize: (size: number) => void
   syncSystemTheme: () => void
   toggleSidebar: () => void
   setSidebarOpen: (open: boolean) => void
   setSidebarWidth: (width: number) => void
   setCommandPaletteOpen: (open: boolean) => void
   setWorkspaceSwitcherOpen: (open: boolean) => void
-  openSettings: (section?: SettingsSection) => void
+  openSettings: (section?: LegacySettingsSection) => void
   closeSettings: () => void
   pushToast: (text: string, tone?: ToastMessage['tone']) => void
   dismissToast: (id: string) => void
@@ -93,14 +131,17 @@ const initialResolved = applyThemeToDocument(initialThemePref)
 
 export const useUIStore = create<UIState>((set, get) => ({
   layoutMode: readStoredLayoutMode(),
+  defaultLayoutMode: readStoredDefaultLayoutMode(),
+  dshSubTab: 'chat',
   themePreference: initialThemePref,
   resolvedTheme: initialResolved,
+  editorFontSize: readStoredEditorFontSize(),
   sidebarOpen: true,
   sidebarWidth: readStoredSidebarWidth(),
   commandPaletteOpen: false,
   workspaceSwitcherOpen: false,
   settingsOpen: false,
-  settingsSection: 'appearance',
+  settingsSection: 'general',
   toasts: [],
 
   setLayoutMode(mode) {
@@ -110,6 +151,19 @@ export const useUIStore = create<UIState>((set, get) => ({
       // ignore
     }
     set({ layoutMode: mode })
+  },
+
+  setDefaultLayoutMode(mode) {
+    try {
+      localStorage.setItem(DEFAULT_LAYOUT_MODE_KEY, mode)
+    } catch {
+      // ignore
+    }
+    set({ defaultLayoutMode: mode })
+  },
+
+  setDshSubTab(dshSubTab) {
+    set({ dshSubTab })
   },
 
   toggleLayoutMode() {
@@ -125,6 +179,16 @@ export const useUIStore = create<UIState>((set, get) => ({
     }
     const resolved = applyThemeToDocument(pref)
     set({ themePreference: pref, resolvedTheme: resolved })
+  },
+
+  setEditorFontSize(size) {
+    const clamped = Math.max(12, Math.min(20, Math.round(size)))
+    try {
+      localStorage.setItem(EDITOR_FONT_SIZE_KEY, String(clamped))
+    } catch {
+      // ignore
+    }
+    set({ editorFontSize: clamped })
   },
 
   syncSystemTheme() {
@@ -160,9 +224,10 @@ export const useUIStore = create<UIState>((set, get) => ({
   },
 
   openSettings(section) {
+    const normalized = normalizeSettingsSection(section)
     set(s => ({
       settingsOpen: true,
-      settingsSection: section ?? s.settingsSection,
+      settingsSection: normalized ?? s.settingsSection,
     }))
   },
 

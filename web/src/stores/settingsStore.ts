@@ -82,10 +82,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   async fetchTraces(workspaceId) {
-    const res = await api<{ items: TraceSummary[] }>(
+    const res = await api<{ items?: TraceSummary[] }>(
       `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/traces`,
     )
-    set({ traces: res.items })
+    set({ traces: Array.isArray(res.items) ? res.items : [] })
   },
 
   async fetchRemoteConfig() {

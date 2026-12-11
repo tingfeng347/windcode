@@ -1,4 +1,5 @@
 import { Columns3, Search } from 'lucide-react'
+import { WindcodeLogo } from '@/components/common/WindcodeLogo'
 import { getDesktopHost } from '@/lib/desktopHost'
 import { useIdeStore } from '@/stores/ideStore'
 import { useUIStore } from '@/stores/uiStore'
@@ -92,8 +93,8 @@ export function VscodeWorkbenchShell(props: VscodeWorkbenchShellProps) {
         }`}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <img src="/windcode-neon-wind-core.svg" alt="Windcode" className="h-4 w-4 shrink-0" />
-          <strong className="font-semibold text-[var(--text-primary)]">Windcode Workbench</strong>
+          <WindcodeLogo className="h-4 w-4 shrink-0" />
+          <strong className="font-semibold text-[var(--text-primary)]">Windcode</strong>
           {workspace && (
             <span className="truncate text-[11.5px] text-[var(--text-tertiary)]">
               {workspace.name}

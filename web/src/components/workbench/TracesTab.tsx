@@ -109,19 +109,39 @@ export function TracesTab({ workspaceId }: { workspaceId: string }) {
                     )}
                     {detail ? (
                       <div className="max-h-60 space-y-1 overflow-y-auto font-mono text-[10.5px]">
-                        {detail.map((ev, i) => (
-                          <div
-                            key={i}
-                            className="flex items-center justify-between rounded px-1.5 py-0.5 hover:bg-[var(--surface-hover)]"
-                          >
-                            <span className="text-[var(--text-primary)]">
-                              {String(ev.kind ?? 'event')}
-                            </span>
-                            <span className="text-[var(--text-tertiary)]">
-                              t={String(ev.turn ?? 0)}
-                            </span>
-                          </div>
-                        ))}
+                        {detail.map((ev, i) => {
+                          const kind = String(ev.kind ?? 'event')
+                          const detailText =
+                            typeof ev.tool_name === 'string' && ev.tool_name
+                              ? ev.tool_name
+                              : typeof ev.model === 'string' && ev.model
+                                ? ev.model
+                                : typeof ev.message === 'string' && ev.message
+                                  ? ev.message
+                                  : ''
+                          const elapsed =
+                            typeof ev.elapsed_seconds === 'number'
+                              ? `${ev.elapsed_seconds.toFixed(2)}s`
+                              : null
+                          return (
+                            <div
+                              key={i}
+                              className="flex items-center justify-between gap-2 rounded px-1.5 py-0.5 hover:bg-[var(--surface-hover)]"
+                            >
+                              <span className="min-w-0 truncate text-[var(--text-primary)]">
+                                <span>{kind}</span>
+                                {detailText && (
+                                  <span className="ml-1.5 text-[var(--text-secondary)]">
+                                    {detailText}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="shrink-0 text-[var(--text-tertiary)] tabular-nums">
+                                {elapsed ? `${elapsed} · ` : ''}t={String(ev.turn ?? 0)}
+                              </span>
+                            </div>
+                          )
+                        })}
                       </div>
                     ) : (
                       <div className="text-[11px] text-[var(--text-tertiary)]">加载中...</div>

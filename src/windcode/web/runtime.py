@@ -606,46 +606,64 @@ class WorkspaceRuntime:
             records = self._read_trace_lines(trace_file)
             if not records:
                 continue
-            started = records[0].get("created_at")
-            ended = records[-1].get("created_at")
+            started = records[0].get("created_at") or records[0].get("timestamp")
+            ended = records[-1].get("created_at") or records[-1].get("timestamp")
             models: list[str] = []
+            providers: list[str] = []
             status = "running"
             error_message: str | None = None
-            usage = {
+            summed_usage = {
                 "input_tokens": 0,
                 "output_tokens": 0,
                 "cache_read_tokens": 0,
                 "cache_write_tokens": 0,
             }
+            completed_usage: dict[str, int] | None = None
             for item in records:
                 kind = str(item.get("kind", ""))
                 if kind == "model_started":
                     model = str(item.get("model", ""))
                     if model and model not in models:
                         models.append(model)
-                elif kind in {"usage_updated", "run_completed"}:
+                    provider = str(item.get("provider", ""))
+                    if provider and provider not in providers:
+                        providers.append(provider)
+                elif kind == "usage_updated":
                     raw_usage = item.get("usage")
-                    if kind == "run_completed" and isinstance(item.get("result"), dict):
+                    if isinstance(raw_usage, dict):
+                        u = cast(dict[str, object], raw_usage)
+                        for k in summed_usage:
+                            val = u.get(k)
+                            if isinstance(val, int):
+                                summed_usage[k] += val
+                elif kind == "run_completed":
+                    raw_usage = item.get("usage")
+                    if isinstance(item.get("result"), dict):
                         res = cast(dict[str, object], item["result"])
                         status = str(res.get("status", "completed"))
                         raw_usage = res.get("usage")
+                    else:
+                        status = "completed"
                     if isinstance(raw_usage, dict):
                         u = cast(dict[str, object], raw_usage)
-                        for k in usage:
-                            val = u.get(k)
-                            if isinstance(val, int):
-                                usage[k] = max(usage[k], val)
+                        parsed_usage = {
+                            k: val if isinstance(val := u.get(k), int) else 0 for k in summed_usage
+                        }
+                        if any(parsed_usage.values()):
+                            completed_usage = parsed_usage
                 elif kind == "run_failed":
                     status = "failed"
                     error_message = str(item.get("message", ""))
                 elif kind == "run_cancelled":
                     status = "cancelled"
+            usage = completed_usage if completed_usage is not None else summed_usage
             summaries.append(
                 {
                     "run_id": run_id,
                     "session_id": records[0].get("session_id"),
                     "status": status,
                     "models": models,
+                    "providers": providers,
                     "event_count": len(records),
                     "usage": usage,
                     "started_at": started,
@@ -665,7 +683,26 @@ class WorkspaceRuntime:
         return self._read_trace_lines(trace_file)
 
     @staticmethod
-    def _read_trace_lines(path: Path) -> list[dict[str, object]]:
+    def _normalize_trace_record(raw: dict[str, object]) -> dict[str, object]:
+        inner = raw.get("event")
+        if isinstance(inner, dict):
+            normalized = dict(cast(dict[str, object], inner))
+            for key in ("run_id", "session_id", "timestamp", "elapsed_seconds", "error_category"):
+                if key not in normalized and key in raw:
+                    normalized[key] = raw[key]
+            created_at = (
+                normalized.get("created_at") or raw.get("timestamp") or raw.get("created_at")
+            )
+            if created_at is not None:
+                normalized["created_at"] = created_at
+            return normalized
+        normalized = dict(raw)
+        if "created_at" not in normalized and "timestamp" in normalized:
+            normalized["created_at"] = normalized["timestamp"]
+        return normalized
+
+    @classmethod
+    def _read_trace_lines(cls, path: Path) -> list[dict[str, object]]:
         items: list[dict[str, object]] = []
         try:
             for line in path.read_text(encoding="utf-8").splitlines():
@@ -673,7 +710,7 @@ class WorkspaceRuntime:
                     continue
                 parsed = cast(object, json.loads(line))
                 if isinstance(parsed, dict):
-                    items.append(cast(dict[str, object], parsed))
+                    items.append(cls._normalize_trace_record(cast(dict[str, object], parsed)))
         except (OSError, json.JSONDecodeError):
             return items
         return items

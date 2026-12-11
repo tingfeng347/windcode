@@ -92,4 +92,64 @@ describe('Composer popovers', () => {
     fireEvent.click(screen.getByText('deepseek · deepseek-chat'))
     expect(screen.getByText('deepseek-chat')).toBeInTheDocument()
   })
+
+  it('renders DSH placeholder, + quick inserter, and real-time telemetry row', () => {
+    const onPromptChange = vi.fn()
+    render(
+      <Composer
+        workspaceId="w1"
+        prompt=""
+        onPromptChange={onPromptChange}
+        commands={[]}
+        skills={[]}
+        model="claude"
+        onModelChange={vi.fn()}
+        providers={[]}
+        permission="accept_edits"
+        onPermissionChange={vi.fn()}
+        modelReady={true}
+        activeRunId={null}
+        error=""
+        turnsCount={3}
+        stepsCount={7}
+        contextUsage={{
+          used_tokens: 12000,
+          max_tokens: 100000,
+          cached_tokens: 6000,
+          message_count: 10,
+          compaction_stage: 'none',
+        }}
+        latestTrace={{
+          run_id: 'r1',
+          session_id: 's1',
+          status: 'completed',
+          models: ['claude'],
+          event_count: 10,
+          usage: {
+            input_tokens: 10000,
+            output_tokens: 2000,
+            cache_read_tokens: 6000,
+            cache_write_tokens: 0,
+          },
+          started_at: '2026-12-07T10:00:00Z',
+          ended_at: '2026-12-07T10:00:20Z',
+          error_message: null,
+        }}
+        onSend={vi.fn()}
+        onCancelRun={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByPlaceholderText('发消息或创建任务, / 调用指令, @ 文件或对话'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('工作区内修改')).toBeInTheDocument()
+    expect(screen.getByText('3 轮 7 步 · 100.0 tok/s')).toBeInTheDocument()
+    expect(screen.getByText('12.0k tok · 缓存命中 50%')).toBeInTheDocument()
+    expect(screen.getByText('上下文占比 12%')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText('插入引用或指令'))
+    fireEvent.click(screen.getByText('引用工作区文件'))
+    expect(onPromptChange).toHaveBeenCalledWith('@')
+  })
 })

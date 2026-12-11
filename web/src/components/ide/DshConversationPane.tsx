@@ -1,7 +1,9 @@
+import { useMemo } from 'react'
 import { Columns3, FolderOpen, Plus, X } from 'lucide-react'
 import { Composer } from '@/components/chat/Composer'
 import { ContextUsageRing } from '@/components/chat/ContextUsageRing'
 import { MessageList } from '@/components/chat/MessageList'
+import { PermissionDialog } from '@/components/chat/PermissionDialog'
 import { AgentsTab } from '@/components/workbench/AgentsTab'
 import { TracesTab } from '@/components/workbench/TracesTab'
 import { useIdeStore } from '@/stores/ideStore'
@@ -89,6 +91,13 @@ export function DshConversationPane({
   const setChatSubTab = useIdeStore(s => s.setChatSubTab)
   const setWorkspaceSwitcherOpen = useUIStore(s => s.setWorkspaceSwitcherOpen)
   const toggleLayoutMode = useUIStore(s => s.toggleLayoutMode)
+  const pendingApprovals = useMemo(
+    () =>
+      items.filter(
+        (item): item is Extract<TranscriptItem, { type: 'approval' }> => item.type === 'approval',
+      ),
+    [items],
+  )
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--surface-canvas)]">
@@ -185,6 +194,7 @@ export function DshConversationPane({
             items={items}
             activeRunId={activeRunId}
             queuedPrompts={queuedPrompts}
+            hideApprovals
             onAddWorkspace={onAddWorkspace}
             onSuggestion={onSuggestion}
             onApproval={onApproval}
@@ -192,6 +202,20 @@ export function DshConversationPane({
             onPlanDecision={onPlanDecision}
             onRewind={onRewind}
           />
+
+          {pendingApprovals.length > 0 && (
+            <div data-testid="approval-dock" className="shrink-0 px-4 pt-2 pb-1 sm:px-8">
+              <div className="mx-auto max-w-3xl space-y-2">
+                {pendingApprovals.map(item => (
+                  <PermissionDialog
+                    key={item.id}
+                    item={item}
+                    onDecision={decision => onApproval(item.requestId, decision)}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
 
           {workspaceId && (
             <Composer

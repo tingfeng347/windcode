@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState, type MouseEvent } from 'react'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import 'katex/dist/katex.min.css'
@@ -10,6 +10,37 @@ type Segment =
   | { kind: 'prose'; text: string }
   | { kind: 'code'; lang: string; code: string }
   | { kind: 'mermaid'; code: string }
+
+const FILE_REF_RE =
+  /^([a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)+|[a-zA-Z0-9._-]+\.(?:tsx?|jsx?|py|css|json|toml|ya?ml|md|sh|rs|go|sql|html))(?::(\d+)(?:-(\d+))?)?$/
+
+export function parseFileChipRef(raw: string): { path: string; line?: number; label: string } | null {
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.includes('://') || trimmed.startsWith('/api/')) return null
+  const match = FILE_REF_RE.exec(trimmed)
+  if (!match) return null
+  const path = match[1]
+  const line = match[2] ? Number(match[2]) : undefined
+  return { path, line, label: trimmed }
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+}
+
+function decorateFileChips(html: string, enabled: boolean): string {
+  if (!enabled) return html
+  return html.replace(/<code>([^<]+)<\/code>/g, (full, inner: string) => {
+    const parsed = parseFileChipRef(inner)
+    if (!parsed) return full
+    const lineAttr = parsed.line !== undefined ? ` data-file-line="${parsed.line}"` : ''
+    return `<button type="button" class="wc-file-chip" data-file-path="${escapeHtmlAttr(parsed.path)}"${lineAttr}><span class="wc-file-chip-icon">&lt;/&gt;</span><span>${inner}</span></button>`
+  })
+}
 
 function splitFencedBlocks(markdown: string): Segment[] {
   const segments: Segment[] = []
@@ -35,11 +66,16 @@ function splitFencedBlocks(markdown: string): Segment[] {
   return segments
 }
 
-function renderProseHtml(text: string): string {
-  // Replace $$...$$ display math and $...$ inline math before marked if katex loaded synchronously?
-  // Marked handles standard GFM cleanly; sanitize output via DOMPurify.
+function sanitizeAndDecorate(rawHtml: string, enableChips: boolean): string {
+  const decorated = decorateFileChips(rawHtml, enableChips)
+  return DOMPurify.sanitize(decorated, {
+    ADD_ATTR: ['data-file-path', 'data-file-line', 'type'],
+  })
+}
+
+function renderProseHtml(text: string, enableChips: boolean): string {
   const rawHtml = marked.parse(text, { gfm: true, breaks: true, async: false }) as string
-  return DOMPurify.sanitize(rawHtml)
+  return sanitizeAndDecorate(rawHtml, enableChips)
 }
 
 function MermaidDiagram({ code }: { code: string }) {
@@ -85,14 +121,21 @@ function MermaidDiagram({ code }: { code: string }) {
   )
 }
 
-function ProseBlock({ text }: { text: string }) {
-  const [rendered, setRendered] = useState(() => renderProseHtml(text))
+function ProseBlock({
+  text,
+  onOpenFile,
+}: {
+  text: string
+  onOpenFile?: (path: string, line?: number) => void
+}) {
+  const enableChips = Boolean(onOpenFile)
+  const [rendered, setRendered] = useState(() => renderProseHtml(text, enableChips))
 
   useEffect(() => {
     let cancelled = false
     const hasMath = /\$\$[\s\S]+?\$\$|\$[^\s$][^$\n]*?\$/.test(text)
     if (!hasMath) {
-      setRendered(renderProseHtml(text))
+      setRendered(renderProseHtml(text, enableChips))
       return
     }
     void import('katex')
@@ -114,20 +157,43 @@ function ProseBlock({ text }: { text: string }) {
           }
         })
         const rawHtml = marked.parse(replaced, { gfm: true, breaks: true, async: false }) as string
-        setRendered(DOMPurify.sanitize(rawHtml))
+        setRendered(sanitizeAndDecorate(rawHtml, enableChips))
       })
       .catch(() => {
-        if (!cancelled) setRendered(renderProseHtml(text))
+        if (!cancelled) setRendered(renderProseHtml(text, enableChips))
       })
     return () => {
       cancelled = true
     }
-  }, [text])
+  }, [text, enableChips])
 
-  return <div className="wc-prose" dangerouslySetInnerHTML={{ __html: rendered }} />
+  const handleClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!onOpenFile) return
+    const target = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('button[data-file-path]')
+    if (!target) return
+    const path = target.dataset.filePath
+    const lineRaw = target.dataset.fileLine
+    if (path) {
+      onOpenFile(path, lineRaw ? Number(lineRaw) : undefined)
+    }
+  }
+
+  return (
+    <div
+      className="wc-prose"
+      onClick={handleClick}
+      dangerouslySetInnerHTML={{ __html: rendered }}
+    />
+  )
 }
 
-export function MarkdownRenderer({ content }: { content: string }) {
+export function MarkdownRenderer({
+  content,
+  onOpenFile,
+}: {
+  content: string
+  onOpenFile?: (path: string, line?: number) => void
+}) {
   const segments = useMemo(() => splitFencedBlocks(content), [content])
 
   return (
@@ -139,7 +205,9 @@ export function MarkdownRenderer({ content }: { content: string }) {
         if (seg.kind === 'mermaid') {
           return <MermaidDiagram key={idx} code={seg.code} />
         }
-        return seg.text.trim() ? <ProseBlock key={idx} text={seg.text} /> : null
+        return seg.text.trim() ? (
+          <ProseBlock key={idx} text={seg.text} onOpenFile={onOpenFile} />
+        ) : null
       })}
     </div>
   )
