@@ -1,49 +1,49 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"
      role="img" aria-labelledby="title desc">
-  <title id="title">Windcode logo</title>
-  <desc id="desc">A balanced neon wind mark around a code-inspired W.</desc>
+  <title id="title">Windcode</title>
+  <desc id="desc">A crisp geometric wind-ribbon W monogram on an obsidian-indigo squircle.</desc>
   <defs>
-    <linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#13284d"/>
-      <stop offset="1" stop-color="#0a1026"/>
+    <linearGradient id="wc-bg" x1="64" y1="24" x2="448" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#172540"/>
+      <stop offset="0.55" stop-color="#101A30"/>
+      <stop offset="1" stop-color="#0B1220"/>
     </linearGradient>
-    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#67e8f9"/>
-      <stop offset="0.5" stop-color="#a5b4fc"/>
-      <stop offset="1" stop-color="#67e8f9"/>
+    <linearGradient id="wc-rim" x1="256" y1="24" x2="256" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
     </linearGradient>
-    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#22d3ee"/>
-      <stop offset="0.24" stop-color="#60a5fa"/>
-      <stop offset="0.5" stop-color="#c084fc"/>
-      <stop offset="0.76" stop-color="#60a5fa"/>
-      <stop offset="1" stop-color="#22d3ee"/>
+    <linearGradient id="wc-ribbon-main" x1="112" y1="156" x2="400" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7DD3FC"/>
+      <stop offset="0.52" stop-color="#4176E6"/>
+      <stop offset="1" stop-color="#6366F1"/>
     </linearGradient>
-    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="5" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
+    <linearGradient id="wc-ribbon-highlight" x1="120" y1="164" x2="360" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#BAE6FD"/>
+      <stop offset="1" stop-color="#60A5FA"/>
+    </linearGradient>
   </defs>
 
-  <g fill="none" stroke="url(#edge)" stroke-linecap="round" filter="url(#glow)">
-    <path d="M112 204C112 152 154 112 206 112H306C358 112 400 152 400 204"
-          stroke-width="16" opacity="0.72"/>
-    <path d="M112 308C112 360 154 400 206 400H306C358 400 400 360 400 308"
-          stroke-width="16" opacity="0.72"/>
-    <path d="M96 256H152M360 256H416" stroke-width="16" opacity="0.48"/>
-  </g>
+  <!-- Full-bleed obsidian-indigo squircle -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#wc-bg)"/>
+  <rect x="26" y="26" width="460" height="460" rx="110" fill="none" stroke="url(#wc-rim)" stroke-width="4"/>
 
-  <rect x="160" y="160" width="192" height="192" rx="28" fill="#020617" opacity="0.7"/>
-  <rect x="176" y="176" width="160" height="160" rx="20" fill="url(#core)"
-        stroke="url(#neon)" stroke-width="4"/>
+  <!-- Subtle aerodynamic wind-stream arc -->
+  <path d="M120 156H212" fill="none" stroke="url(#wc-ribbon-highlight)" stroke-width="18" stroke-linecap="round" opacity="0.45"/>
+  <path d="M300 356H392" fill="none" stroke="url(#wc-ribbon-main)" stroke-width="18" stroke-linecap="round" opacity="0.45"/>
 
-  <g fill="none" stroke="url(#neon)" stroke-linecap="round" stroke-linejoin="round"
-     filter="url(#glow)">
-    <path d="M222 220L194 256L222 292M290 220L318 256L290 292" stroke-width="14"/>
-    <path d="M222 232L240 292L256 252L272 292L290 232" stroke-width="16"/>
-  </g>
+  <!-- Bold geometric aerodynamic W wind-ribbon -->
+  <path d="M116 176L176 344L256 212L336 344L396 176"
+        fill="none"
+        stroke="url(#wc-ribbon-main)"
+        stroke-width="44"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+  <path d="M116 176L176 344L256 212"
+        fill="none"
+        stroke="url(#wc-ribbon-highlight)"
+        stroke-width="20"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        opacity="0.72"/>
 </svg>

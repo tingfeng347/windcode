@@ -258,6 +258,7 @@ export interface TraceSummary {
   session_id: string | null
   status: string
   models: string[]
+  providers?: string[]
   event_count: number
   usage: {
     input_tokens: number
