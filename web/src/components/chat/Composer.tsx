@@ -103,9 +103,12 @@ function computeTelemetry(
   const usedTokens = contextUsage?.used_tokens ?? traceTokens
   const totalLabel = usedTokens > 0 ? formatTokens(usedTokens) : '0'
 
-  let cacheHitPct = 0
-  if (contextUsage && contextUsage.used_tokens > 0) {
-    cacheHitPct = Math.min(100, Math.round((contextUsage.cached_tokens / contextUsage.used_tokens) * 100))
+  let cacheHitPct: number | null = 0
+  const promptTokens = contextUsage?.prompt_tokens ?? contextUsage?.used_tokens ?? 0
+  if (contextUsage?.prompt_tokens === null) {
+    cacheHitPct = null
+  } else if (contextUsage && promptTokens > 0) {
+    cacheHitPct = Math.min(100, Math.round((contextUsage.cached_tokens / promptTokens) * 100))
   } else if (latestTrace?.usage && latestTrace.usage.input_tokens + latestTrace.usage.cache_read_tokens > 0) {
     const denom = latestTrace.usage.input_tokens + latestTrace.usage.cache_read_tokens
     cacheHitPct = Math.min(100, Math.round((latestTrace.usage.cache_read_tokens / denom) * 100))
@@ -637,7 +640,7 @@ export function Composer({
           <span className="dsh-composer-stat">
             <Database size={12} className="shrink-0 opacity-75" />
             <span>
-              {telemetry.totalLabel} tok · 缓存命中 {telemetry.cacheHitPct}%
+              {telemetry.totalLabel} tok · 缓存命中 {telemetry.cacheHitPct === null ? '—' : `${telemetry.cacheHitPct}%`}
             </span>
           </span>
           <span className="dsh-composer-stat">

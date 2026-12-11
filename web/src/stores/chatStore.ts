@@ -109,6 +109,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async loadSession(workspaceId, sessionId) {
+    const contextBeforeLoad = get().bySession[sessionId]?.contextUsage ?? null
     const res = await api<{
       session_id: string
       records: SessionRecord[]
@@ -116,6 +117,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}`)
     const baseItems = recordsToTranscript(res.records)
     const mergedItems = res.state ? mergePendingFromSnapshot(baseItems, res.state) : baseItems
+    let savedContext: ContextUsage | null = null
+    for (let index = res.records.length - 1; index >= 0; index--) {
+      const { record_type, payload } = res.records[index]
+      if (record_type === 'agent_event' && payload.kind === 'context_usage_updated') {
+        savedContext = payload as unknown as ContextUsage
+        break
+      }
+    }
     set(s => {
       const prev = s.bySession[sessionId] ?? emptySlice()
       return {
@@ -127,7 +136,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
             loaded: true,
             activeRunId: res.state?.run_id ?? prev.activeRunId,
             status: res.state?.status ?? prev.status,
-            contextUsage: res.state?.context_usage ?? prev.contextUsage,
+            contextUsage: prev.contextUsage !== contextBeforeLoad
+              ? prev.contextUsage
+              : res.state?.context_usage ?? savedContext,
             queuedPrompts: res.state?.queued_prompts ?? prev.queuedPrompts,
             subagents: res.state?.active_subagents ?? prev.subagents,
           },
