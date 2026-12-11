@@ -172,6 +172,23 @@ describe('Windcode Workbench Host M1', () => {
     const font = await fetch(`${hostServer.url}/dsh-vscode/codicons/codicon.ttf`)
     expect(font.status).toBe(200)
     expect((await font.arrayBuffer()).byteLength).toBeGreaterThan(1000)
+
+    const fileIcon = await fetch(`${hostServer.url}/dsh-vscode/icon?name=package.json&kind=file`)
+    expect(fileIcon.status).toBe(200)
+    expect(fileIcon.headers.get('content-type')).toContain('image/svg+xml')
+    expect(await fileIcon.text()).toContain('<svg')
+
+    const dirIcon = await fetch(`${hostServer.url}/dsh-vscode/icon?name=src&kind=dir`)
+    expect(dirIcon.status).toBe(200)
+    expect(dirIcon.headers.get('content-type')).toContain('image/svg+xml')
+    expect(await dirIcon.text()).toContain('<svg')
+
+    const preview = await fetch(`${hostServer.url}/dsh-vscode/preview.js`)
+    expect(preview.status).toBe(200)
+    expect(preview.headers.get('content-type')).toContain('text/javascript')
+    const previewBody = await preview.text()
+    expect(previewBody.length).toBeGreaterThan(1000)
+    expect(previewBody).not.toContain('placeholder')
   })
 
   it('rejects forwarded non-loopback requests when remote auth is disabled', async () => {

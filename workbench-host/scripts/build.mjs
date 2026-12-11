@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
@@ -21,9 +21,13 @@ await build({
   logLevel: 'info',
 })
 
-// Preview runtime bundle stub until M4 ports client preview/runtime.ts
-writeFileSync(
-  path.join(outDir, 'preview.js'),
-  '// Windcode workbench preview runtime placeholder (populated in M4)\nexport {}\n',
-  'utf8',
-)
+await build({
+  entryPoints: [path.join(hostRoot, 'src', 'preview-entry.ts')],
+  outfile: path.join(outDir, 'preview.js'),
+  bundle: true,
+  platform: 'browser',
+  target: 'es2022',
+  format: 'esm',
+  minify: true,
+  logLevel: 'info',
+})
