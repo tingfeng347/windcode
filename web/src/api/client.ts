@@ -61,11 +61,27 @@ export function setAuthRequiredHandler(handler: ((err: AuthRequiredError) => voi
   onAuthRequiredHandler = handler
 }
 
-const RETRY_DELAYS_MS = [150, 400, 1_000, 2_000]
+const RETRY_DELAYS_MS = [150, 400, 1_000, 2_000, 4_000, 8_000]
+const TRANSIENT_HTTP_STATUSES = new Set([502, 503, 504])
 
 function isIdempotentMethod(method: string | undefined): boolean {
   const normalized = (method ?? 'GET').toUpperCase()
   return normalized === 'GET' || normalized === 'HEAD'
+}
+
+function waitForRetry(delay: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort)
+      resolve()
+    }, delay)
+    if (signal?.aborted) abort()
+    else signal?.addEventListener('abort', abort, { once: true })
+  })
 }
 
 function extractErrorMessage(text: string): string {
@@ -96,6 +112,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const canRetry = isIdempotentMethod(init?.method)
   const url = `${getServerBaseUrl()}${path}`
   for (let attempt = 0; ; attempt += 1) {
+    const retryDelay = RETRY_DELAYS_MS[attempt]
     try {
       const response = await fetch(url, { ...init, headers })
       if (response.status === 401 || response.status === 403) {
@@ -103,6 +120,13 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
         const err = new AuthRequiredError(response.status, text)
         onAuthRequiredHandler?.(err)
         throw err
+      }
+      if (canRetry && TRANSIENT_HTTP_STATUSES.has(response.status)) {
+        if (retryDelay !== undefined) {
+          await waitForRetry(retryDelay, init?.signal ?? undefined)
+          continue
+        }
+        throw networkError((init?.method ?? 'GET').toUpperCase(), path)
       }
       if (!response.ok) {
         const text = await response.text()
@@ -112,8 +136,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     } catch (err) {
       const transient = err instanceof TypeError && !init?.signal?.aborted
       if (!transient) throw err
-      if (canRetry && attempt < RETRY_DELAYS_MS.length) {
-        await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+      if (canRetry && retryDelay !== undefined) {
+        await waitForRetry(retryDelay, init?.signal ?? undefined)
         continue
       }
       throw networkError((init?.method ?? 'GET').toUpperCase(), path)

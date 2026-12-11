@@ -25,6 +25,46 @@ describe('api client retry behavior', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it.each([502, 503, 504])('retries transient gateway %i responses for GET requests', async status => {
+    vi.useFakeTimers()
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Proxy error: connect ECONNREFUSED', { status }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [] })))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = expect(api('/api/v1/workspaces')).resolves.toEqual({ items: [] })
+    await vi.runAllTimersAsync()
+    await result
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a gateway outage clearly after bounded retries', async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('Proxy error: connect ECONNREFUSED', { status: 502 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const result = expect(api('/api/v1/bootstrap?workspace_id=secret')).rejects.toThrow(
+      '无法连接 Windcode 服务（GET /api/v1/bootstrap）',
+    )
+
+    await vi.runAllTimersAsync()
+    await result
+    expect(fetchMock).toHaveBeenCalledTimes(7)
+  })
+
+  it('does not retry a non-idempotent POST after a gateway response', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response('Proxy error: connect ECONNREFUSED', { status: 502 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(api('/api/v1/workspaces', jsonBody('POST', { path: '/tmp' }))).rejects.toThrow(
+      'Proxy error: connect ECONNREFUSED',
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('does not retry non-idempotent POST requests on network TypeError', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'))
     vi.stubGlobal('fetch', fetchMock)
@@ -69,7 +109,7 @@ describe('api client retry behavior', () => {
     )
     await vi.runAllTimersAsync()
     await result
-    expect(fetchMock).toHaveBeenCalledTimes(5)
+    expect(fetchMock).toHaveBeenCalledTimes(7)
   })
 
   it('does not retry cancelled requests', async () => {
@@ -79,6 +119,21 @@ describe('api client retry behavior', () => {
     const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(error)
     vi.stubGlobal('fetch', fetchMock)
     await expect(api('/api/v1/workspaces', { signal: controller.signal })).rejects.toBe(error)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops the pending GET backoff when the workspace request is cancelled', async () => {
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pending = expect(api('/api/v1/bootstrap', { signal: controller.signal }))
+      .rejects.toHaveProperty('name', 'AbortError')
+    await vi.advanceTimersByTimeAsync(0)
+    controller.abort()
+    await pending
+    await vi.runAllTimersAsync()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 

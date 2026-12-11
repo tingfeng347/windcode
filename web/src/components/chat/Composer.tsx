@@ -48,6 +48,8 @@ interface ComposerProps {
   modelReady: boolean
   activeRunId: string | null
   error: string
+  onRetryConnection?: () => void
+  retryingConnection?: boolean
   contextUsage?: ContextUsage | null
   turnsCount?: number
   stepsCount?: number
@@ -146,6 +148,8 @@ export function Composer({
   modelReady,
   activeRunId,
   error,
+  onRetryConnection,
+  retryingConnection = false,
   contextUsage,
   turnsCount = 0,
   stepsCount = 0,
@@ -667,8 +671,19 @@ export function Composer({
         </div>
 
         {error && (
-          <div className="mt-1 px-2 text-center text-xs text-[var(--dsw-alias-state-error-primary)]">
+          <div role="status" className="mt-1 px-2 text-center text-xs text-[var(--dsw-alias-state-error-primary)]">
             {error}
+            {onRetryConnection && (
+              <button
+                type="button"
+                className="ml-2 underline underline-offset-2 disabled:cursor-wait"
+                disabled={retryingConnection}
+                aria-busy={retryingConnection || undefined}
+                onClick={onRetryConnection}
+              >
+                重试连接
+              </button>
+            )}
           </div>
         )}
       </div>
