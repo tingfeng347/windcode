@@ -9,6 +9,7 @@ import shutil
 import signal
 import struct
 import subprocess
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -50,6 +51,9 @@ def _set_winsize(fd: int, rows: int, cols: int) -> None:
 
 
 def _spawn_pty_shell(cwd: Path, rows: int, cols: int) -> tuple[int, subprocess.Popen[bytes]]:
+    if sys.platform == "win32":
+        raise NotImplementedError("POSIX PTYs are unavailable on Windows.")
+
     import pty
 
     master_fd, slave_fd = pty.openpty()
