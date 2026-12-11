@@ -170,7 +170,14 @@ class OpenAIResponsesTransport(BaseTransport):
                         output_tokens=as_int(get_value(raw_usage, "output_tokens")),
                         cache_read_tokens=as_int(get_value(input_details, "cached_tokens")),
                     )
-                    yield ModelUsage(usage)
+                    yield ModelUsage(
+                        usage,
+                        prompt_tokens=(
+                            usage.input_tokens
+                            if get_value(input_details, "cached_tokens") is not None
+                            else None
+                        ),
+                    )
                     if event_type == "response.incomplete":
                         reason = StopReason.MAX_TOKENS
                     elif calls:

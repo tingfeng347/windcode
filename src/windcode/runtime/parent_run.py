@@ -18,6 +18,7 @@ from windcode.extensions.runtime import RunExtensions
 from windcode.observability import DynamicRedactor
 from windcode.runtime import AgentLoop
 from windcode.runtime.parent_access import ParentAccess
+from windcode.runtime.prompts import PromptParts
 from windcode.runtime.resources import RunResources
 from windcode.runtime.run_memory import RunMemory
 from windcode.runtime.subagents import SubagentCoordinator
@@ -72,7 +73,7 @@ class ParentRun:
     coordinator: SubagentCoordinator
     loop: AgentLoop
     completion: RunCompletion
-    system_prompt: Callable[[tuple[str, ...], tuple[str, ...]], str]
+    system_prompt: Callable[[tuple[str, ...], tuple[str, ...]], PromptParts]
 
     async def run(self) -> RunResult:
         observer_token = self.extensions.mcp.bind_observer(self.extensions.observe_mcp)

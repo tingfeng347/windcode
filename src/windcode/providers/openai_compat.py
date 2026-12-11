@@ -174,12 +174,18 @@ class OpenAICompatibleTransport(BaseTransport):
                 raw_usage = get_value(chunk, "usage")
                 if raw_usage is not None:
                     prompt_details = get_value(raw_usage, "prompt_tokens_details")
+                    cached_tokens = get_value(prompt_details, "cached_tokens")
+                    if cached_tokens is None:
+                        cached_tokens = get_value(raw_usage, "prompt_cache_hit_tokens")
                     usage = Usage(
                         input_tokens=as_int(get_value(raw_usage, "prompt_tokens")),
                         output_tokens=as_int(get_value(raw_usage, "completion_tokens")),
-                        cache_read_tokens=as_int(get_value(prompt_details, "cached_tokens")),
+                        cache_read_tokens=as_int(cached_tokens),
                     )
-                    yield ModelUsage(usage)
+                    yield ModelUsage(
+                        usage,
+                        prompt_tokens=usage.input_tokens if cached_tokens is not None else None,
+                    )
                 raw_choices = get_value(chunk, "choices", [])
                 if not isinstance(raw_choices, list) or not raw_choices:
                     continue

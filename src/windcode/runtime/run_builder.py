@@ -38,7 +38,7 @@ from windcode.runtime.parent_run import (
     RunCompletion,
     RunExtensionState,
 )
-from windcode.runtime.prompts import build_system_prompt
+from windcode.runtime.prompts import PromptParts, build_prompt_parts
 from windcode.runtime.resources import RunResources
 from windcode.runtime.run_handle import RunHandle
 from windcode.runtime.run_memory import RunMemory
@@ -278,7 +278,7 @@ class RunBuilder:
         access: ParentAccess,
         extensions: RunExtensions,
         memory: RunMemory,
-    ) -> Callable[[tuple[str, ...], tuple[str, ...]], str]:
+    ) -> Callable[[tuple[str, ...], tuple[str, ...]], PromptParts]:
         unavailable_servers = tuple(
             (
                 record.public_name,
@@ -288,12 +288,14 @@ class RunBuilder:
             if record.kind is CapabilityKind.MCP_SERVER and record.enabled and not record.trusted
         )
 
-        def make_prompt(direct_servers: tuple[str, ...], search_servers: tuple[str, ...]) -> str:
+        def make_prompt(
+            direct_servers: tuple[str, ...], search_servers: tuple[str, ...]
+        ) -> PromptParts:
             startup_unavailable = tuple(
                 (server_id, "启动连接失败, 本轮已降级且不会阻断普通消息")
                 for server_id in extensions.mcp.failed_server_ids
             )
-            prompt = build_system_prompt(
+            return build_prompt_parts(
                 workspace=preparation.workspace,
                 permission_mode=access.policy.mode,
                 instructions=access.instructions,
@@ -304,10 +306,8 @@ class RunBuilder:
                 mcp_search_servers=search_servers,
                 mcp_unavailable_servers=(*unavailable_servers, *startup_unavailable),
                 memory_enabled=memory.enabled,
+                memory_context=memory.context,
             )
-            if memory.context:
-                prompt += f"\n\n{memory.context}"
-            return prompt
 
         return make_prompt
 
