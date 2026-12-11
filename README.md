@@ -149,12 +149,13 @@ uv pip install windcode
 | 入口 | 命令 | 说明 |
 | --- | --- | --- |
 | TUI | `windcode /path/to/project` | 默认终端工作台 |
-| Web | `windcode web /path/to/project` | 打开 `http://127.0.0.1:8765` |
-| Desktop | `windcode desktop /path/to/project` | 使用系统 WebView 打开桌面窗口 |
+| Web | `windcode web /path/to/project` | 打开 `http://127.0.0.1:8765` Web 工作台 |
+| Server | `windcode server /path/to/project` | 无头 Harness Server（支持 `--remote` 远程配对） |
+| Headless | `windcode run "<prompt>" --json` | 单次无头执行并输出 NDJSON 事件流 |
+| Desktop | `windcode desktop /path/to/project` | 启动基于 Electron 的跨平台桌面工作台 |
 | Docker | `docker run --rm -it -v "$PWD:/workspace" ghcr.io/tingfeng347/windcode:latest` | 挂载当前目录并启动 TUI |
 
-Web 仅监听本机回环地址，支持 `--port` 和 `--no-open`。Desktop 在 Linux 上优先使用
-WebKitGTK；Windows/macOS 或 Linux fallback 安装时使用 `uv tool install "windcode[desktop]"`。
+Web / Server 默认仅监听本机回环地址，支持 `--port`、`--host` 与 `--remote`（SHA-256 Token、5 分钟一次性配对码与二维码及 WS Ticket 校验）。Desktop 基于 Electron 轻量壳自动发现本地 Python `windcode` / `uv` Sidecar，无需内置 Python 运行时。
 完整容器说明见 [GHCR 镜像说明](docs/ghcr.md)。
 
 常用启动参数：
@@ -212,13 +213,16 @@ uv sync --frozen --all-groups
 uv run windcode .
 ```
 
-Web 前端位于 `web/`，由 React、TypeScript 和 Vite 构建：
+Web 前端位于 `web/`（React 18 + TypeScript + Tailwind v4 + Zustand + Vite，支持 6 套主题、六合一右工作台、Plan Mode 审批、运行中 Steering、`Cmd+K` 全局检索与可选远程 Token 配对），桌面壳位于 `desktop/`（Electron）：
 
 ```bash
 pnpm install
-pnpm web:dev    # API :8765 + Vite :5173
-pnpm web:build  # 构建到 src/windcode/web/static/
+pnpm web:dev       # API :8765 + Vite :5173
+pnpm web:build     # 构建到 src/windcode/web/static/
 pnpm web:test
+pnpm desktop:dev   # 启动 Vite + Electron 桌面工作台
+pnpm desktop:test
+pnpm desktop:package
 ```
 
 ## 许可证

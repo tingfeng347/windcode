@@ -1,7 +1,100 @@
+export type PermissionMode = 'plan' | 'default' | 'accept_edits' | 'full_access'
+export type ProviderProtocol = 'anthropic' | 'openai_compatible' | 'openai_responses'
+
 export interface Workspace {
   id: string
   name: string
   path: string
+}
+
+export interface GitWorktreeInfo {
+  path: string
+  branch?: string
+}
+
+export interface GitInfo {
+  is_git: boolean
+  branch: string | null
+  dirty_count: number
+  branches: string[]
+  worktrees: GitWorktreeInfo[]
+}
+
+export interface GitChangeItem {
+  path: string
+  status: string
+  additions: number
+  deletions: number
+}
+
+export interface GitDiffPayload {
+  path: string
+  binary: boolean
+  old_text: string
+  new_text: string
+}
+
+export interface FileTreeNode {
+  name: string
+  path: string
+  kind: 'dir' | 'file'
+  size: number | null
+}
+
+export interface FileContentPayload {
+  path: string
+  size: number
+  truncated: boolean
+  binary: boolean
+  content: string
+}
+
+export interface ProviderConfig {
+  protocol: ProviderProtocol
+  model: string
+  provider_id?: string | null
+  api_key_env?: string | null
+  credential_id?: string | null
+  base_url?: string | null
+}
+
+export interface ProviderHealth {
+  alias: string
+  status: string
+  message?: string
+  detail?: string
+  diagnostic?: string | null
+}
+
+export interface ProviderItem {
+  alias: string
+  provider: ProviderConfig
+  status?: string
+  is_default: boolean
+  credential_source?: string | null
+  environment_set?: boolean
+  loaded_model_count?: number
+  diagnostic?: string | null
+  health?: ProviderHealth
+}
+
+export interface Bootstrap {
+  version: string
+  workspace: Workspace
+  workspaces: Workspace[]
+  permission_mode: PermissionMode
+  providers: ProviderItem[]
+  primary_provider: string | null
+  fallback_chain: string[]
+  model_ready: boolean
+  mcp_status: {
+    total?: number
+    loaded?: number
+    ready_servers?: string[]
+    failed_servers?: string[] | Record<string, string>
+    lazy?: number
+  }
+  skill_roots: string[]
 }
 
 export interface SlashCommand {
@@ -10,81 +103,183 @@ export interface SlashCommand {
   target: string | null
 }
 
-export interface Provider {
-  alias: string
-  provider: {
-    protocol: string
-    model: string
-    provider_id?: string
-    api_key_env?: string
-    credential_id?: string
-    base_url?: string
-  }
-  status: 'ready' | 'disconnected' | 'error'
-  is_default: boolean
-  credential_source?: string
-  diagnostic?: string
-}
-
-export interface Bootstrap {
-  version: string
-  workspace: Workspace
-  workspaces: Workspace[]
-  permission_mode: PermissionMode
-  providers: Provider[]
-  primary_provider?: string
-  fallback_chain: string[]
-  model_ready: boolean
-  mcp_status: { total: number; loaded: number; failed_servers: string[]; lazy: number }
-  skill_roots?: string[]
-}
-
 export interface SessionMeta {
   session_id: string
+  summary: string
   created_at: string
   updated_at: string
-  summary: string
   status: string
+  runtime_status?: string
+  record_count?: number
 }
 
 export interface SessionRecord {
-  sequence: number
   record_id: string
+  parent_id: string | null
   record_type: string
-  payload: Record<string, unknown>
   created_at: string
+  payload: Record<string, unknown>
 }
+
+export interface ContextUsage {
+  used_tokens: number
+  max_tokens: number
+  cached_tokens: number
+  message_count: number
+  compaction_stage: string
+}
+
+export interface QueuedPrompt {
+  id: string
+  prompt: string
+  model?: string | null
+  permission_mode?: string | null
+}
+
+export interface SubagentSnapshot {
+  subagent_id: string
+  task_name: string
+  role: string
+  kind: string
+  status: string
+  branch: string | null
+  tool_calls: number
+  usage: {
+    input_tokens: number
+    output_tokens: number
+    cache_read_tokens: number
+    cache_write_tokens: number
+  }
+  recent_activities: string[]
+  error_message: string | null
+}
+
+export interface SessionStateSnapshot {
+  session_id: string
+  status: string
+  run_id: string | null
+  permission_mode: PermissionMode
+  pending_approvals: Record<string, unknown>[]
+  pending_questions: Record<string, unknown>[]
+  pending_plans: Record<string, unknown>[]
+  context_usage: ContextUsage | null
+  active_subagents: SubagentSnapshot[]
+  queued_prompts: QueuedPrompt[]
+}
+
+export interface ToolCallItem {
+  id: string
+  type: 'tool'
+  callId: string
+  name: string
+  arguments: Record<string, unknown>
+  status: 'running' | 'done' | 'error'
+  progress?: string
+  output?: string
+  artifactRef?: string | null
+  elapsedSeconds?: number
+}
+
+export type TranscriptItem =
+  | { id: string; recordId?: string; type: 'user'; text: string; createdAt?: string }
+  | { id: string; recordId?: string; type: 'assistant'; text: string; streaming?: boolean; createdAt?: string }
+  | { id: string; type: 'reasoning'; text: string; streaming?: boolean }
+  | ToolCallItem
+  | {
+      id: string
+      type: 'approval'
+      requestId: string
+      summary: string
+      risk: string
+      choices: string[]
+      toolName?: string
+      argumentsSummary?: string
+      cwd?: string
+      sandboxBackend?: string
+    }
+  | {
+      id: string
+      type: 'question'
+      requestId: string
+      questions: Record<string, unknown>[]
+    }
+  | {
+      id: string
+      type: 'plan'
+      requestId: string
+      title: string
+      planMarkdown: string
+      recommendedMode: PermissionMode
+    }
+  | {
+      id: string
+      type: 'turn_changes'
+      files: string[]
+      verification: string[]
+      status: string
+    }
+  | { id: string; type: 'notice'; tone: 'info' | 'error'; text: string }
 
 export interface ExtensionRecord {
   capability_id: string
   public_name: string
-  kind: 'skill' | 'plugin' | 'mcp_server' | string
+  kind: string
+  scope?: string
+  source?: {
+    scope?: string
+    path?: string
+    plugin_id?: string | null
+  }
   enabled: boolean
   trusted: boolean
-  required: boolean
+  shadowed?: boolean
+  shadowed_by?: string | null
+  description?: string
+  source_id?: string
+}
+
+export interface MemoryRecord {
+  memory_id: string
+  kind: string
+  scope: string
+  status: string
   activation: string
-  shadowed_by?: string
-  source: { scope: string; path?: string; plugin_id?: string; source_id?: string }
-  diagnostics: Array<{ severity: string; message: string; suggestion?: string }>
+  priority: number
+  title: string
+  summary: string
+  body: string
+  tags: string[]
+  confidence: number
+  updated_at: string
 }
 
-export interface EventEnvelope {
-  stream_sequence: number
-  type: 'run.event' | 'run.finished' | 'error' | string
-  workspace_id: string
-  session_id?: string
-  run_id?: string
-  sdk_sequence?: number
-  payload: Record<string, unknown>
+export interface TraceSummary {
+  run_id: string
+  session_id: string | null
+  status: string
+  models: string[]
+  event_count: number
+  usage: {
+    input_tokens: number
+    output_tokens: number
+    cache_read_tokens: number
+    cache_write_tokens: number
+  }
+  started_at: string | null
+  ended_at: string | null
+  error_message: string | null
 }
 
-export type PermissionMode = 'plan' | 'default' | 'accept_edits' | 'full_access'
+export interface RemoteTokenInfo {
+  id: string
+  name: string
+  created_at: string
+  last_used_at: string | null
+}
 
-export type TranscriptItem =
-  | { id: string; type: 'user'; text: string }
-  | { id: string; type: 'assistant'; text: string; streaming?: boolean }
-  | { id: string; type: 'reasoning'; text: string }
-  | { id: string; type: 'tool'; name: string; callId: string; status: string; detail: unknown }
-  | { id: string; type: 'approval'; requestId: string; summary: string; choices: string[]; risk: string }
-  | { id: string; type: 'question'; requestId: string; questions: Array<Record<string, unknown>> }
-  | { id: string; type: 'notice'; text: string; tone?: 'error' | 'info' }
+export interface RemoteConfigState {
+  enabled: boolean
+  allowed_origins: string[]
+  lan_url: string | null
+  tokens: RemoteTokenInfo[]
+}

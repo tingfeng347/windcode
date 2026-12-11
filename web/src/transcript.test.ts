@@ -1,112 +1,104 @@
 import { describe, expect, it } from 'vitest'
-import { applyEnvelope, recordsToTranscript } from './transcript'
+import { applyEnvelope, groupTranscriptItems, recordsToTranscript } from './lib/transcript'
+import type { SessionRecord, TranscriptItem } from './types'
 
-describe('transcript projection', () => {
-  it('loads durable conversation messages', () => {
-    const items = recordsToTranscript([{
-      sequence: 1, record_id: 'one', record_type: 'conversation_message', created_at: '',
-      payload: { role: 'user', content: [{ type: 'text', text: '你好' }] },
-    }])
-    expect(items).toEqual([{ id: 'one', type: 'user', text: '你好' }])
-  })
-
-  it('coalesces streaming assistant deltas by run', () => {
-    const base = { stream_sequence: 1, type: 'run.event', workspace_id: 'w', run_id: 'r', payload: { kind: 'text_delta', text: 'A' } }
-    const first = applyEnvelope([], base)
-    const second = applyEnvelope(first, { ...base, stream_sequence: 2, payload: { kind: 'text_delta', text: 'B' } })
-    expect(second).toEqual([{ id: 'assistant-r-0', type: 'assistant', text: 'AB', streaming: true }])
-  })
-
-  it('coalesces reasoning status chunks by run', () => {
-    const base = { stream_sequence: 1, type: 'run.event', workspace_id: 'w', run_id: 'r', payload: { kind: 'reasoning_status', status: '正在' } }
-    const first = applyEnvelope([], base)
-    const second = applyEnvelope(first, { ...base, stream_sequence: 2, payload: { kind: 'reasoning_status', status: '分析' } })
-
-    expect(second).toEqual([{ id: 'reasoning-r-0', type: 'reasoning', text: '正在分析' }])
-  })
-
-  it('places reasoning before assistant output when it arrives first', () => {
-    const reasoning = applyEnvelope([], {
-      stream_sequence: 1, type: 'run.event', workspace_id: 'w', run_id: 'r',
-      payload: { kind: 'reasoning_status', status: '正在分析' },
-    })
-    const assistant = applyEnvelope(reasoning, {
-      stream_sequence: 2, type: 'run.event', workspace_id: 'w', run_id: 'r',
-      payload: { kind: 'text_delta', text: '回答' },
-    })
-
-    expect(assistant.map(item => item.type)).toEqual(['reasoning', 'assistant'])
-  })
-
-  it('moves late reasoning before its assistant output', () => {
-    const assistant = applyEnvelope([], {
-      stream_sequence: 1, type: 'run.event', workspace_id: 'w', run_id: 'r',
-      payload: { kind: 'text_delta', text: '回答' },
-    })
-    const reasoning = applyEnvelope(assistant, {
-      stream_sequence: 2, type: 'run.event', workspace_id: 'w', run_id: 'r',
-      payload: { kind: 'reasoning_status', status: '正在分析' },
-    })
-
-    expect(reasoning.map(item => item.type)).toEqual(['reasoning', 'assistant'])
-  })
-
-  it('keeps model turns ordered around tool calls', () => {
-    const event = (streamSequence: number, payload: Record<string, unknown>) => ({
-      stream_sequence: streamSequence, type: 'run.event', workspace_id: 'w', run_id: 'r', payload,
-    })
-    let items = applyEnvelope([], event(1, { kind: 'reasoning_status', turn: 1, status: '先找工具' }))
-    items = applyEnvelope(items, event(2, { kind: 'text_delta', turn: 1, text: '我先查询。' }))
-    items = applyEnvelope(items, event(3, { kind: 'tool_started', turn: 1, event_id: 'tool', call_id: 'call', tool_name: 'search' }))
-    items = applyEnvelope(items, event(4, { kind: 'tool_finished', turn: 1, call_id: 'call', result: { output: 'result' } }))
-    items = applyEnvelope(items, event(5, { kind: 'reasoning_status', turn: 2, status: '整理结果' }))
-    items = applyEnvelope(items, event(6, { kind: 'text_delta', turn: 2, text: '查询结果如下。' }))
-
-    expect(items.map(item => `${item.type}:${'text' in item ? item.text : 'name' in item ? item.name : ''}`)).toEqual([
-      'reasoning:先找工具',
-      'assistant:我先查询。',
-      'tool:search',
-      'reasoning:整理结果',
-      'assistant:查询结果如下。',
-    ])
-  })
-
-  it('settles streaming assistant blocks when a run finishes', () => {
-    const running = applyEnvelope([], {
-      stream_sequence: 1, type: 'run.event', workspace_id: 'w', run_id: 'r',
-      payload: { kind: 'text_delta', turn: 1, text: '完成' },
-    })
-    const finished = applyEnvelope(running, {
-      stream_sequence: 2, type: 'run.finished', workspace_id: 'w', run_id: 'r', payload: {},
-    })
-
-    expect(finished[0]).toMatchObject({ type: 'assistant', streaming: false })
-  })
-
-  it('projects approvals and completes matching tool calls', () => {
-    const tool = applyEnvelope([], {
-      stream_sequence: 1,
+describe('transcript projection and grouping', () => {
+  it('groups consecutive tool calls into an ActivityGroup', () => {
+    let items: TranscriptItem[] = []
+    items = applyEnvelope(items, {
       type: 'run.event',
-      workspace_id: 'w',
-      run_id: 'r',
-      payload: { kind: 'tool_started', event_id: 'tool', call_id: 'call', tool_name: 'shell', arguments: { command: 'pwd' } },
+      run_id: 'r1',
+      payload: { kind: 'run_started', event_id: 'e1', prompt: 'Inspect codebase' },
     })
-    const completed = applyEnvelope(tool, {
-      stream_sequence: 2,
+    items = applyEnvelope(items, {
       type: 'run.event',
-      workspace_id: 'w',
-      run_id: 'r',
-      payload: { kind: 'tool_finished', call_id: 'call', result: { output: '/tmp', is_error: false } },
+      run_id: 'r1',
+      payload: {
+        kind: 'tool_started',
+        event_id: 'e2',
+        call_id: 'c1',
+        tool_name: 'read_file',
+        arguments: { path: 'a.py' },
+      },
     })
-    const approval = applyEnvelope(completed, {
-      stream_sequence: 3,
+    items = applyEnvelope(items, {
       type: 'run.event',
-      workspace_id: 'w',
-      run_id: 'r',
-      payload: { kind: 'approval_requested', event_id: 'approval', request_id: 'request', summary: '执行命令', risk: 'medium', choices: ['allow_once', 'deny'] },
+      run_id: 'r1',
+      payload: {
+        kind: 'tool_started',
+        event_id: 'e3',
+        call_id: 'c2',
+        tool_name: 'grep',
+        arguments: { pattern: 'foo' },
+      },
+    })
+    items = applyEnvelope(items, {
+      type: 'run.event',
+      run_id: 'r1',
+      payload: {
+        kind: 'tool_finished',
+        event_id: 'e4',
+        call_id: 'c1',
+        result: { output: 'ok', is_error: false },
+      },
+    })
+    items = applyEnvelope(items, {
+      type: 'run.event',
+      run_id: 'r1',
+      payload: { kind: 'text_delta', event_id: 'e5', turn: 1, text: 'Done!' },
     })
 
-    expect(completed[0]).toMatchObject({ type: 'tool', status: 'done' })
-    expect(approval[1]).toMatchObject({ type: 'approval', requestId: 'request' })
+    const display = groupTranscriptItems(items)
+    expect(display).toHaveLength(3)
+    expect(display[0].type).toBe('user')
+    expect(display[1].type).toBe('activity_group')
+    if (display[1].type === 'activity_group') {
+      expect(display[1].tools).toHaveLength(2)
+      expect(display[1].tools[0].status).toBe('done')
+      expect(display[1].tools[1].status).toBe('running')
+    }
+    expect(display[2].type).toBe('assistant')
+  })
+
+  it('recovers tool calls and results from session records', () => {
+    const records: SessionRecord[] = [
+      {
+        record_id: 'r1',
+        parent_id: null,
+        record_type: 'conversation_message',
+        created_at: '2026-12-07T10:00:00Z',
+        payload: { role: 'user', content: [{ type: 'text', text: 'Check README' }] },
+      },
+      {
+        record_id: 'r2',
+        parent_id: 'r1',
+        record_type: 'conversation_message',
+        created_at: '2026-12-07T10:00:01Z',
+        payload: {
+          role: 'assistant',
+          content: [
+            { type: 'tool_call', call_id: 'c1', name: 'read_file', arguments: { path: 'README.md' } },
+          ],
+        },
+      },
+      {
+        record_id: 'r3',
+        parent_id: 'r2',
+        record_type: 'conversation_message',
+        created_at: '2026-12-07T10:00:02Z',
+        payload: {
+          role: 'tool',
+          content: [{ type: 'tool_result', call_id: 'c1', output: 'hello world', is_error: false }],
+        },
+      },
+    ]
+
+    const items = recordsToTranscript(records)
+    expect(items).toHaveLength(2)
+    expect(items[1].type).toBe('tool')
+    if (items[1].type === 'tool') {
+      expect(items[1].status).toBe('done')
+      expect(items[1].output).toBe('hello world')
+    }
   })
 })

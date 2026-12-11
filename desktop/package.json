@@ -1,0 +1,43 @@
+{
+  "name": "@windcode/desktop",
+  "private": true,
+  "version": "0.5.0",
+  "description": "Windcode Electron desktop workbench",
+  "type": "module",
+  "main": "electron-dist/main.cjs",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "dev": "node scripts/dev.mjs",
+    "package": "pnpm --dir ../web build && pnpm build && electron-builder",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  },
+  "build": {
+    "appId": "dev.windcode.desktop",
+    "productName": "Windcode",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron-dist/**",
+      "package.json"
+    ],
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.developer-tools"
+    },
+    "win": {
+      "target": ["nsis"]
+    },
+    "linux": {
+      "target": ["AppImage"]
+    }
+  }
+}
