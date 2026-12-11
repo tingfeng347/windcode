@@ -37,6 +37,32 @@ describe('App shell', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
+        if (url.includes('/dsh-vscode/api/workspace')) {
+          return new Response(JSON.stringify({ ok: true, value: { cwd: '/tmp/demo', name: 'demo' } }))
+        }
+        if (url.includes('/dsh-vscode/api/fs.list')) {
+          return new Response(JSON.stringify({ ok: true, value: [] }))
+        }
+        if (url.includes('/dsh-vscode/api/git.status')) {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              value: { repository: '/tmp/demo', branch: 'main', dirty: false, changes: [], branches: ['main'], ahead: 0, behind: 0 },
+            }),
+          )
+        }
+        if (url.includes('/dsh-vscode/api/lsp.status')) {
+          return new Response(JSON.stringify({ ok: true, value: [] }))
+        }
+        if (url.includes('/dsh-vscode/api/review.feed')) {
+          return new Response(JSON.stringify({ ok: true, value: { seq: 0, changes: [] } }))
+        }
+        if (url.includes('/dsh-vscode/api/commit.models')) {
+          return new Response(JSON.stringify({ ok: true, value: { models: [], unavailable: [] } }))
+        }
+        if (url.includes('/dsh-vscode/api/')) {
+          return new Response(JSON.stringify({ ok: true, value: {} }))
+        }
         if (url.includes('/api/v1/auth/status')) {
           return new Response(
             JSON.stringify({ remote_enabled: false, is_loopback: true, requires_auth: false }),
@@ -84,11 +110,13 @@ describe('App shell', () => {
 
     render(<App />)
     await waitFor(() => {
-      expect(screen.getByRole('navigation', { name: '工作台活动栏' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'VS Code 工作台' })).toBeInTheDocument()
+      expect(screen.getAllByTitle('资源管理器').length).toBeGreaterThan(0)
+      expect(screen.getByTitle('源代码管理')).toBeInTheDocument()
     })
 
-    // Switch to DSH mode via header button
-    fireEvent.click(screen.getByTitle('切换到 DSH 对话模式 (Cmd/Ctrl+Shift+V)'))
+    // Switch to DSH mode via Workbench bottom Home button
+    fireEvent.click(screen.getAllByTitle('返回对话')[0]!)
     await waitFor(() => {
       expect(
         screen.getByTitle('切换到 VS Code 工作台模式 (Cmd/Ctrl+Shift+V)'),
@@ -98,7 +126,7 @@ describe('App shell', () => {
     // Switch back to VS Code mode
     fireEvent.click(screen.getByTitle('切换到 VS Code 工作台模式 (Cmd/Ctrl+Shift+V)'))
     await waitFor(() => {
-      expect(screen.getByRole('navigation', { name: '工作台活动栏' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'VS Code 工作台' })).toBeInTheDocument()
     })
   })
 

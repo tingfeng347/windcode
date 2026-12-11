@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   Brain,
   Code2,
@@ -29,6 +29,7 @@ import {
   SettingsSelector,
   SettingsSwitch,
 } from './SettingsPrimitives'
+import { settingsHost } from '@/workbench/settings/settingsHost'
 import { WorkbenchSettingsSection } from './WorkbenchSettingsSection'
 
 interface SettingsModalProps {
@@ -102,6 +103,16 @@ const LAUNCH_MODE_OPTIONS: ReadonlyArray<readonly [LayoutMode, string]> = [
   ['dsh', 'DSH 对话首页'],
   ['vscode', 'VS Code 工作台'],
 ]
+
+function WorkbenchHostedSettings() {
+  const hostRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const node = hostRef.current ?? undefined
+    settingsHost.set(node)
+    return () => settingsHost.set(undefined)
+  }, [])
+  return <div ref={hostRef} />
+}
 
 export function SettingsModal({ workspaceId, onRefreshBootstrap }: SettingsModalProps) {
   const open = useUIStore(s => s.settingsOpen)
@@ -588,7 +599,11 @@ export function SettingsModal({ workspaceId, onRefreshBootstrap }: SettingsModal
               </div>
             )}
 
-            {section === 'workbench' && <WorkbenchSettingsSection />}
+            {section === 'workbench' && (
+              layoutMode === 'vscode' && workspaceId
+                ? <WorkbenchHostedSettings />
+                : <WorkbenchSettingsSection />
+            )}
 
             {section === 'extensions' && workspaceId && (
               <div className="dvw-set-page space-y-5">

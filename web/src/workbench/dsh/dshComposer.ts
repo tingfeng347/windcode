@@ -1,0 +1,148 @@
+/** Selected editor text, with 1-based inclusive line numbers. */
+export interface EditorSelection { text: string; startLine: number; endLine: number }
+/** A 1-based inclusive line range without embedding the source text. */
+export interface DshLineRange { startLine: number; endLine: number }
+export interface DshReferenceOptions { directory?: boolean; selection?: EditorSelection; lines?: DshLineRange }
+/** One atomic composer reference; `fallback` keeps plain textareas usable. */
+export interface DshReferenceInsert {
+  source: 'reference'
+  ref: string
+  label: string
+  appearance: 'file' | 'folder'
+  clipboardText: string
+  fallback: string
+}
+
+export interface DshDraftExcerpt { text: string; references: DshReferenceInsert[] }
+export type DshDraftInsert = string | DshReferenceInsert | DshReferenceInsert[] | DshDraftExcerpt
+
+/** Explorer and editor shortcut that adds the current file or selection to the Windcode chat. */
+export const ADD_TO_DSH_SHORTCUT = 'Ctrl+Alt+K'
+
+/** True for the add-to-chat chord; Monaco binds it separately, so this covers the Explorer. */
+export function isAddToDshShortcut(event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'code' | 'isComposing'>): boolean {
+  return !event.isComposing && (event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && event.code === 'KeyK'
+}
+
+function referenceLines(options: DshReferenceOptions): DshLineRange | undefined {
+  const value = options.selection ?? options.lines
+  if (value === undefined || !Number.isSafeInteger(value.startLine) || !Number.isSafeInteger(value.endLine)) return undefined
+  if (value.startLine < 1 || value.endLine < value.startLine) return undefined
+  return value
+}
+
+function lineRangeText(range: DshLineRange): string {
+  return range.startLine === range.endLine ? `${range.startLine}` : `${range.startLine}-${range.endLine}`
+}
+
+/** Workspace-relative reference the agent can read: `path`, `dir/`, or `path:start-end` plus a fenced copy of a selection. */
+export function dshReference(path: string, options: DshReferenceOptions = {}): string {
+  const { directory, selection } = options
+  const range = referenceLines(options)
+  if (directory) return `\`${path}/\``
+  if (range === undefined) return `\`${path}\``
+  const lines = lineRangeText(range)
+  if (selection === undefined || selection.text === '') return `\`${path}:${lines}\``
+  const language = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? ''
+  const fence = selection.text.includes('```') ? '````' : '```'
+  return `\`${path}:${lines}\`\n${fence}${language}\n${selection.text.replace(/\n$/, '')}\n${fence}\n`
+}
+
+/** Atomic file/folder reference rendered as a composer mention. */
+export function dshReferenceInsert(path: string, options: DshReferenceOptions = {}): DshReferenceInsert {
+  const fallback = dshReference(path, options)
+  const name = path.replace(/\\/g, '/').split('/').at(-1) ?? path
+  const lines = referenceLines(options)
+  const range = lines === undefined ? undefined : lineRangeText(lines)
+  const target = options.directory
+    ? `${path}/`
+    : range === undefined ? path : `${path}:${range}`
+  const mention = /[\s"]/u.test(target) ? `@"${target}"` : `@${target}`
+  return {
+    source: 'reference',
+    ref: mention,
+    label: options.directory ? `${name}/` : range === undefined ? name : `${name}:${range}`,
+    appearance: options.directory ? 'folder' : 'file',
+    clipboardText: mention,
+    fallback,
+  }
+}
+
+/** Separator that keeps an inserted reference from gluing onto the existing draft. */
+export function referenceSeparator(draft: string, reference: string): string {
+  if (draft === '' || /\s$/.test(draft)) return ''
+  return reference.includes('\n') ? '\n' : ' '
+}
+
+const COMPOSER = '[data-composer-input],textarea'
+
+/** The Windcode composer input, preferring the copy shown inside the workbench. */
+export function findDshComposer(root: Document | HTMLElement = document): HTMLElement | null {
+  const selector = `[data-composer-card] :is(${COMPOSER})`
+  return root.querySelector<HTMLElement>(`[data-dvw-conversation-panel] ${selector}`)
+    ?? root.querySelector<HTMLElement>(`[data-dvw-native-conversation="visible"] ${selector}`)
+    ?? Array.from(root.querySelectorAll<HTMLElement>(selector)).find(input =>
+      input.closest('[hidden], [inert], [data-dvw-native-conversation="hidden"]') === null) ?? null
+}
+
+function composerEditable(input: HTMLElement): boolean {
+  if (input instanceof HTMLTextAreaElement) return !input.disabled && !input.readOnly
+  return input.isContentEditable || input.getAttribute('contenteditable') === 'true'
+}
+
+function composerText(input: HTMLElement): string { return input instanceof HTMLTextAreaElement ? input.value : (input.textContent ?? '') }
+
+const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+
+/** Append plain text or file/selection references into the active composer. */
+export async function insertIntoDshComposer(reference: DshDraftInsert, root: Document | HTMLElement = document): Promise<boolean> {
+  let excerpt: string | undefined
+  let references: DshReferenceInsert[] = []
+  let fallback: string
+  if (typeof reference === 'string') {
+    fallback = reference
+  } else {
+    if ('references' in reference) {
+      excerpt = reference.text
+      references = reference.references
+    } else {
+      references = Array.isArray(reference) ? reference : [reference]
+    }
+    if (!references.length && !excerpt) return false
+    const chips = references.map(item => item.ref || item.fallback).join(' ')
+    fallback = (excerpt ?? '') + (excerpt && chips && !excerpt.endsWith('\n') ? '\n' : '') + chips
+  }
+
+  const input = findDshComposer(root)
+  if (typeof window !== 'undefined') {
+    const event = new CustomEvent('dvw-insert-composer', {
+      cancelable: true,
+      detail: { text: fallback, excerpt, references },
+    })
+    if (!window.dispatchEvent(event)) {
+      input?.focus()
+      return true
+    }
+  }
+
+  if (input === null || !composerEditable(input)) return false
+  const documentRoot = input.ownerDocument
+  const draft = composerText(input)
+  const separator = excerpt && draft && !draft.endsWith('\n') ? '\n' : referenceSeparator(draft, fallback)
+  const text = separator + (fallback.endsWith('\n') || (excerpt !== undefined && !references.length) ? fallback : `${fallback} `)
+  input.focus()
+  if (input instanceof HTMLTextAreaElement) {
+    input.setSelectionRange(input.value.length, input.value.length)
+    if (typeof documentRoot.execCommand === 'function' && documentRoot.execCommand('insertText', false, text)) return true
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
+    setter?.call(input, input.value + text)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  }
+  const selection = documentRoot.getSelection()
+  const range = documentRoot.createRange(); range.selectNodeContents(input); range.collapse(false)
+  selection?.removeAllRanges(); selection?.addRange(range)
+  await nextFrame()
+  if (!input.isConnected || documentRoot.activeElement !== input) return false
+  return typeof documentRoot.execCommand === 'function' && documentRoot.execCommand('insertText', false, text)
+}
