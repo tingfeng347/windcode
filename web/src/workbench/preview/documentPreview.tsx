@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api } from '../transport/api.ts'
+import { api, workbenchAssetUrl } from '../transport/api.ts'
 import { PdfPreview } from './PdfPreview.tsx'
 import { PreviewFrame, PreviewStatus } from './PreviewFrame.tsx'
 import { PreviewViewport, type PreviewView } from './PreviewViewport.tsx'
@@ -24,7 +24,7 @@ export function loadXlsx(): Promise<XlsxModule> {
     const existing = (window as Window & { XLSX?: XlsxModule }).XLSX
     if (existing !== undefined) { resolve(existing); return }
     const script = document.createElement('script')
-    script.src = '/dsh-vscode/xlsx.js'
+    script.src = workbenchAssetUrl('/dsh-vscode/xlsx.js')
     script.onload = () => {
       const value = (window as Window & { XLSX?: XlsxModule }).XLSX
       if (value === undefined) reject(new Error('SheetJS 加载失败')); else resolve(value)

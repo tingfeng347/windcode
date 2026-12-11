@@ -1,4 +1,4 @@
-import { ApiError } from '../transport/api.ts'
+import { ApiError, workbenchAssetUrl } from '../transport/api.ts'
 import type { SshConnectRequest, SshConnection, SshHost } from '../shared/types.ts'
 
 const HISTORY_KEY = 'dvw:ssh-hosts:v1'
@@ -39,12 +39,12 @@ export function remoteFileParts(path: string): { connectionId: string; remotePat
 export function remotePreviewUrl(sessionId: string, path: string, version = Date.now()): string | undefined {
   const parts = remoteFileParts(path)
   if (parts === undefined || parts.remotePath === '') return undefined
-  return `/dsh-vscode/ssh/file?${new URLSearchParams({
+  return workbenchAssetUrl(`/dsh-vscode/ssh/file?${new URLSearchParams({
     sessionId,
     connectionId: parts.connectionId,
     path: parts.remotePath,
     v: String(version),
-  })}`
+  })}`)
 }
 
 export function readSshHistory(): SshHistoryEntry[] {

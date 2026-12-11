@@ -27,17 +27,21 @@
     },
     "files": [
       "electron-dist/**",
+      "resources/**",
       "package.json"
     ],
     "mac": {
       "target": ["dmg"],
+      "icon": "resources/icon.icns",
       "category": "public.app-category.developer-tools"
     },
     "win": {
-      "target": ["nsis"]
+      "target": ["nsis"],
+      "icon": "resources/icon.png"
     },
     "linux": {
-      "target": ["AppImage"]
+      "target": ["AppImage"],
+      "icon": "resources/icon.png"
     }
   }
 }

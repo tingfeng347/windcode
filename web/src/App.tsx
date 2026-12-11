@@ -28,7 +28,13 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { useTabStore } from '@/stores/tabStore'
 import { useUIStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
-import type { PermissionMode, SessionMeta, SessionStateSnapshot, TranscriptItem } from '@/types'
+import type {
+  PermissionMode,
+  SessionMeta,
+  SessionStateSnapshot,
+  TranscriptItem,
+  Workspace,
+} from '@/types'
 
 const COMMAND_BLOCKLIST_WHILE_RUNNING = new Set([
   'new',
@@ -69,15 +75,18 @@ export function App() {
   const refreshGitInfo = useWorkspaceStore(s => s.refreshGitInfo)
   const addWorkspace = useWorkspaceStore(s => s.addWorkspace)
   const selectWorkspace = useWorkspaceStore(s => s.selectWorkspace)
+  const deleteWorkspace = useWorkspaceStore(s => s.deleteWorkspace)
   const createWorktreeWorkspace = useWorkspaceStore(s => s.createWorktreeWorkspace)
   const setSelectedModel = useWorkspaceStore(s => s.setSelectedModel)
   const setPermissionMode = useWorkspaceStore(s => s.setPermissionMode)
+  const clearWsError = useWorkspaceStore(s => s.clearError)
 
   const sessions = useSessionStore(s => s.sessions)
   const sessionQuery = useSessionStore(s => s.query)
   const setSessionQuery = useSessionStore(s => s.setQuery)
   const fetchSessions = useSessionStore(s => s.fetchSessions)
   const updateRuntimeStatus = useSessionStore(s => s.updateRuntimeStatus)
+  const deleteSingleSession = useSessionStore(s => s.deleteSession)
   const clearAllSessions = useSessionStore(s => s.clearAll)
 
   const allTabs = useTabStore(s => s.tabs)
@@ -89,6 +98,7 @@ export function App() {
   const closeTab = useTabStore(s => s.closeTab)
   const bindDraftToSession = useTabStore(s => s.bindDraftToSession)
   const updateTabTitle = useTabStore(s => s.updateTabTitle)
+  const closeSessionTab = useTabStore(s => s.closeSessionTab)
   const clearWorkspaceTabs = useTabStore(s => s.clearWorkspaceTabs)
 
   const bySession = useChatStore(s => s.bySession)
@@ -157,7 +167,7 @@ export function App() {
     if (!workspace) return
     resetIdeTabs()
     ensureWorkspaceTab(workspace.id)
-    void fetchSessions(workspace.id)
+    void fetchSessions(workspace.id).catch(() => {})
     void fetchExtensions(workspace.id).catch(() => {})
     void fetchTraces(workspace.id).catch(() => {})
   }, [workspace, resetIdeTabs, ensureWorkspaceTab, fetchSessions, fetchExtensions, fetchTraces])
@@ -263,7 +273,9 @@ export function App() {
       () => wsSeqRef.current,
       {
         onStateChange(st) {
-          setConnected(st === 'connected')
+          const isConnected = st === 'connected'
+          setConnected(isConnected)
+          if (isConnected) clearWsError()
         },
         onMessage(raw) {
           const seq = raw.stream_sequence
@@ -275,7 +287,7 @@ export function App() {
             updateRuntimeStatus(sid, String(payload.status ?? 'idle'))
           } else if (type === 'run.finished') {
             if (sid) updateRuntimeStatus(sid, 'idle')
-            void fetchSessions(workspace.id)
+            void fetchSessions(workspace.id).catch(() => {})
             void refreshGitInfo()
           } else if (type === 'provider.changed' || type === 'extensions.changed') {
             void loadWorkspace(workspace.id)
@@ -285,7 +297,7 @@ export function App() {
     )
     sock.connect()
     return () => sock.close()
-  }, [workspace, updateRuntimeStatus, fetchSessions, refreshGitInfo, loadWorkspace])
+  }, [workspace, updateRuntimeStatus, fetchSessions, refreshGitInfo, loadWorkspace, clearWsError])
 
   // Active Session WebSocket with sync_state & heartbeat
   const sessionSocketRef = useRef<ResilientWebSocket | null>(null)
@@ -406,6 +418,7 @@ export function App() {
 
   const handleSend = async (mode: 'start' | 'steer' | 'queue') => {
     if (!workspace || !prompt.trim()) return
+    clearWsError()
     const text = prompt.trim()
     setPrompt('')
     if (text.startsWith('/')) {
@@ -467,6 +480,29 @@ export function App() {
       await clearAllSessions(workspace.id)
       clearWorkspaceTabs(workspace.id)
       pushToast('已清空工作区历史会话', 'success')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error')
+    }
+  }
+
+  const handleDeleteSession = async (session: SessionMeta) => {
+    if (!workspace) return
+    const label = session.summary || '未命名会话'
+    if (!window.confirm(`确定删除会话“${label}”吗？`)) return
+    try {
+      await deleteSingleSession(workspace.id, session.session_id)
+      closeSessionTab(workspace.id, session.session_id)
+      pushToast('已删除会话', 'success')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error')
+    }
+  }
+
+  const handleDeleteWorkspace = async (target: Workspace) => {
+    if (!window.confirm(`确定从列表中移除工作区“${target.name}”吗？（不会删除本地目录文件）`)) return
+    try {
+      await deleteWorkspace(target.id)
+      pushToast(`已移除工作区 ${target.name}`, 'success')
     } catch (err) {
       pushToast(err instanceof Error ? err.message : String(err), 'error')
     }
@@ -626,12 +662,14 @@ export function App() {
               onAddWorkspace={async p => {
                 await addWorkspace(p)
               }}
+              onDeleteWorkspace={ws => void handleDeleteWorkspace(ws)}
               onCreateWorktree={async branch => {
                 await createWorktreeWorkspace(branch)
                 pushToast(`已创建隔离 Worktree: ${branch}`, 'success')
               }}
               onNewChat={() => workspace && newDraftTab(workspace.id)}
               onOpenSession={handleOpenSession}
+              onDeleteSession={session => void handleDeleteSession(session)}
               onClearHistory={() => void handleClearHistory()}
             />
           )}
@@ -741,6 +779,7 @@ export function App() {
           {workspace && (
             <WorkbenchDrawer
               workspaceId={workspace.id}
+              workspacePath={workspace.path}
               runId={activeRunId}
               subagents={subagents}
               onMentionFile={path => {

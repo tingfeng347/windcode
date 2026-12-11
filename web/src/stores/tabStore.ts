@@ -53,6 +53,7 @@ interface TabState {
   closeTab: (tabId: string) => void
   bindDraftToSession: (tabId: string, sessionId: string, title?: string) => void
   updateTabTitle: (sessionId: string, title: string) => void
+  closeSessionTab: (workspaceId: string, sessionId: string) => void
   clearWorkspaceTabs: (workspaceId: string) => void
 }
 
@@ -158,6 +159,15 @@ export const useTabStore = create<TabState>((set, get) => ({
       persistTabs(nextTabs, state.activeTabId)
       return { tabs: nextTabs }
     })
+  },
+
+  closeSessionTab(workspaceId, sessionId) {
+    const target = get().tabs.find(
+      t => t.workspaceId === workspaceId && t.sessionId === sessionId,
+    )
+    if (target) {
+      get().closeTab(target.id)
+    }
   },
 
   clearWorkspaceTabs(workspaceId) {

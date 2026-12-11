@@ -40,4 +40,5 @@ def run_web_server(
         create_web_app(initial_workspace=workspace, remote_enabled=remote_mode),
         host=host,
         port=port,
+        timeout_keep_alive=65,
     )

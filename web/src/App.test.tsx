@@ -185,7 +185,6 @@ describe('App shell', () => {
     render(<App />)
     await waitFor(() => {
       expect(screen.getByText('windcode')).toBeInTheDocument()
-      expect(screen.getByText('HARNESS')).toBeInTheDocument()
     })
 
     expect(screen.getByRole('button', { name: '新会话' })).toBeInTheDocument()

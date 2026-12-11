@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } fr
 import { PreviewStatus } from './PreviewFrame.tsx'
 import { PreviewViewport, type PreviewView } from './PreviewViewport.tsx'
 import { loadPreviewRuntime } from './runtime.ts'
+import { workbenchAssetUrl } from '../transport/api.ts'
 
 type PdfPageProxy = {
   getViewport(options: { scale: number }): { width: number; height: number }
@@ -28,7 +29,7 @@ export function PdfPreview({ src, path, view }: { src: string; path: string; vie
       try {
         const { pdf: pdfjs } = await loadPreviewRuntime()
         if (cancelled) return
-        pdfjs.GlobalWorkerOptions.workerSrc = '/dsh-vscode/pdfjs/worker.mjs'
+        pdfjs.GlobalWorkerOptions.workerSrc = workbenchAssetUrl('/dsh-vscode/pdfjs/worker.mjs')
         const loading = pdfjs.getDocument(src)
         task = loading
         const document = await loading.promise as PdfDocument

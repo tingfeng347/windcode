@@ -8,7 +8,7 @@ import type { CSSProperties, DragEvent, KeyboardEvent as ReactKeyboardEvent, Mou
 import { createPortal } from 'react-dom'
 import type { CancellationToken, languages, Uri } from 'monaco-editor'
 import type { FileDocument, FileEntry, GitBranch, GitChange, GitCommit, GitCommitFile, GitDiff, GitStatus } from '../shared/types.ts'
-import { ApiError, api, readApiResponse } from '../transport/api.ts'
+import { ApiError, api, readApiResponse, workbenchAssetUrl } from '../transport/api.ts'
 import { AiReviewController, latestReviewFollowChange, locateReviewChange, type AiReviewSnapshot, type ReviewChange, type ReviewMode } from '../editor/aiReview.ts'
 import type { VscodeWorkbench, WorkbenchColorScheme, WorkbenchTheme, WorkbenchView } from './service.ts'
 import { Icon } from '../ui/Icon.tsx'
@@ -586,7 +586,7 @@ function Explorer(props: { sessionId: string; cwd?: string; selected?: string; o
       setCreating(current => current && ({ ...current, error: error instanceof Error ? error.message : String(error) }))
     }
   }
-  const upload = useCallback(async (directory: string, files: FileList) => { try { await Promise.all([...files].map(async file => { const query = new URLSearchParams({ sessionId: props.sessionId, directory, name: file.name }); const response = await fetch(`/dsh-vscode/upload?${query}`, { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file }); await readApiResponse(response, 'upload') })); window.dispatchEvent(new Event('dvw-files-changed')) } catch (error) { alert(error instanceof Error ? error.message : String(error)) } }, [props.sessionId])
+  const upload = useCallback(async (directory: string, files: FileList) => { try { await Promise.all([...files].map(async file => { const query = new URLSearchParams({ sessionId: props.sessionId, directory, name: file.name }); const response = await fetch(workbenchAssetUrl(`/dsh-vscode/upload?${query}`), { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file }); await readApiResponse(response, 'upload') })); window.dispatchEvent(new Event('dvw-files-changed')) } catch (error) { alert(error instanceof Error ? error.message : String(error)) } }, [props.sessionId])
   useEffect(() => {
     let activeTarget: HTMLElement | undefined
     const filesDragged = (event: globalThis.DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files')
@@ -1317,7 +1317,8 @@ const [fontSize,setFontSize]=useState(()=>{const saved=Math.round(Number(localSt
   const [viewport,setViewport]=useState(viewportSize)
   const [floatRect,setFloatRect]=useState<FloatRect>(()=>readFloatRect(storedValue(FLOAT_RECT_KEY),viewportSize(),dshTitlebarHeight()))
   const [floatMax,setFloatMax]=useState(()=>readFloatMax(storedValue(FLOAT_MAX_KEY)))
-  const editorHasContent=groups.some(group=>group.tabs.length>0)||dockedConversation!==undefined||dshPanelId!==undefined||snapshot.bottomPanel!==undefined
+  // Always display the center workspace pane so the Windcode empty view / split panes stay beside the right chat dock.
+  const editorHasContent=true
   const nativeLayout=fitNativeSidebarLayout({
     viewportWidth:floating&&!floatMax&&!floatFullscreen?floatRect.width-2:viewport.width,
     dockWidth:floating?0:nativeSidebar.width,sideWidth,chatWidth,minChatWidth:DSH_CHAT_MIN_WIDTH,
@@ -1966,7 +1967,7 @@ const [fontSize,setFontSize]=useState(()=>{const saved=Math.round(Number(localSt
     if (documentPreview !== undefined || image) {
       const url = isRemoteFileUri(path)
         ? remotePreviewUrl(sessionId, path)
-        : `/dsh-vscode/file?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(path)}&v=${Date.now()}`
+        : workbenchAssetUrl(`/dsh-vscode/file?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(path)}&v=${Date.now()}`)
       if (url === undefined) {
         setError('SSH 文件路径无效，无法预览')
         loadingTabs.current.delete(key)
@@ -2370,7 +2371,7 @@ const [fontSize,setFontSize]=useState(()=>{const saved=Math.round(Number(localSt
   },[service,snapshot.visible])
   const openCommitPreview=useCallback((commit:string,path:string,title?:string)=>{
     const key=`commit-file:${commit}:${path}`
-    const url=`/dsh-vscode/file?sessionId=${encodeURIComponent(sessionId??'')}&path=${encodeURIComponent(path)}&commit=${encodeURIComponent(commit)}`
+    const url=workbenchAssetUrl(`/dsh-vscode/file?sessionId=${encodeURIComponent(sessionId??'')}&path=${encodeURIComponent(path)}&commit=${encodeURIComponent(commit)}`)
     const image=IMAGE_PREVIEW_FILE.test(path)
     const documentPreview=documentPreviewKind(path)
     setTabs(rows=>[...rows.filter(row=>row.path!==key),{path:key,title:title??path.split('/').at(-1)??path,content:'',draft:'',revision:commit,size:0,dirty:false,loaded:true,binary:false,tooLarge:false,diffSourcePath:path,imageUrl:image?url:undefined,documentPreview,documentUrl:documentPreview===undefined?undefined:url}])
@@ -2979,7 +2980,7 @@ const [fontSize,setFontSize]=useState(()=>{const saved=Math.round(Number(localSt
     {sessionId !== undefined && <SshChatTarget key={sessionId} conversationRoot={activeConversationRoot} sessionId={sessionId} visible={conversationShown && !floatSurfacePaused} status={sshChatStatus} localName={workspace?.name}
       onSelect={selectSshChat} onOpenSsh={() => { setPrimarySideVisible(true); service.show('ssh') }}/>}
     <DshReviewActions conversationRoot={activeConversationRoot} visible={conversationShown&&reviewEnabled} files={reviewFiles} count={reviewSnapshot.changes.length} disabled={reviewSnapshot.busy||reviewSnapshot.working} onOpen={path=>void openPath(path)} onAcceptAll={keepAllReview} onRejectAll={()=>void rejectAllReview()}/>
-    {chatShown&&<aside className="dvw-chat"><PanelResizer className="dvw-chat-resizer" label="拖动调整对话栏宽度" size={nativeLayout.chatWidth} min={Math.min(DSH_CHAT_MIN_WIDTH,chatWidthLimit)} max={chatWidthLimit} defaultSize={DSH_CHAT_DEFAULT_WIDTH} direction={-1} hideBelow={200} onHide={()=>setChatVisible(false)} onResize={resizeChat}/>{!floating&&conversationNode===undefined&&<header className="dvw-chat-head"><span><DshMark/> Windcode</span><button className="dvw-icon" title="关闭对话栏" onClick={()=>setChatVisible(false)}><Icon name="close"/></button></header>}<div className="dvw-chat-body" data-dvw-embedded-chat={conversationNode!==undefined||undefined}>{conversationNode}</div></aside>}
+    {chatShown&&<aside className="dvw-chat" data-dvw-embedded-chat={conversationNode!==undefined||undefined}><PanelResizer className="dvw-chat-resizer" label="拖动调整对话栏宽度" size={nativeLayout.chatWidth} min={Math.min(DSH_CHAT_MIN_WIDTH,chatWidthLimit)} max={chatWidthLimit} defaultSize={DSH_CHAT_DEFAULT_WIDTH} direction={-1} hideBelow={200} onHide={()=>setChatVisible(false)} onResize={resizeChat}/>{!floating&&conversationNode===undefined&&<header className="dvw-chat-head"><span><DshMark/> Windcode</span><button className="dvw-icon" title="关闭对话栏" onClick={()=>setChatVisible(false)}><Icon name="close"/></button></header>}<div className="dvw-chat-body" data-dvw-embedded-chat={conversationNode!==undefined||undefined}>{conversationNode}</div></aside>}
     {switcherOpen&&<WorkspaceSwitcher choices={switcherChoices} activeSessionId={sessionId} unavailable={navigation?.available===false} busy={switcherBusy} error={switcherError} theme={colorScheme} onCreate={()=>void createWorkspace()} onNewSession={newSession} onSwitch={switchSession} onOpenWorkspace={enterWorkspace} onClose={()=>setSwitcherOpen(false)}/>}
     {settingsNode!==undefined&&createPortal(settingsPage,settingsNode)}
     {unsupportedTab!==undefined&&sessionId!==undefined&&<CenteredOpenWith key={unsupportedTab.path} sessionId={sessionId} path={unsupportedTab.path} label={unsupportedTab.label}/>}

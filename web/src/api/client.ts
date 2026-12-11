@@ -61,6 +61,13 @@ export function setAuthRequiredHandler(handler: ((err: AuthRequiredError) => voi
   onAuthRequiredHandler = handler
 }
 
+const RETRY_DELAYS_MS = [150, 400]
+
+function isIdempotentMethod(method: string | undefined): boolean {
+  const normalized = (method ?? 'GET').toUpperCase()
+  return normalized === 'GET' || normalized === 'HEAD'
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getAuthToken()
   const headers = new Headers(init?.headers)
@@ -68,7 +75,20 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`)
   }
   const url = `${getServerBaseUrl()}${path}`
-  const response = await fetch(url, { ...init, headers })
+  const canRetry = isIdempotentMethod(init?.method)
+  let response: Response | undefined
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      response = await fetch(url, { ...init, headers })
+      break
+    } catch (err) {
+      const transient = err instanceof TypeError && !init?.signal?.aborted
+      if (!canRetry || !transient || attempt >= RETRY_DELAYS_MS.length) {
+        throw err
+      }
+      await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt]))
+    }
+  }
   if (response.status === 401 || response.status === 403) {
     const text = (await response.text()) || response.statusText
     const err = new AuthRequiredError(response.status, text)

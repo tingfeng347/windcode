@@ -9,6 +9,7 @@ interface SessionState {
   fetchSessions: (workspaceId: string) => Promise<void>
   setQuery: (query: string) => void
   updateRuntimeStatus: (sessionId: string, status: string) => void
+  deleteSession: (workspaceId: string, sessionId: string) => Promise<void>
   clearAll: (workspaceId: string) => Promise<number>
 }
 
@@ -38,6 +39,16 @@ export const useSessionStore = create<SessionState>(set => ({
       sessions: s.sessions.map(item =>
         item.session_id === sessionId ? { ...item, runtime_status: status } : item,
       ),
+    }))
+  },
+
+  async deleteSession(workspaceId, sessionId) {
+    await api<{ deleted: boolean }>(
+      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}`,
+      jsonBody('DELETE'),
+    )
+    set(s => ({
+      sessions: s.sessions.filter(item => item.session_id !== sessionId),
     }))
   },
 

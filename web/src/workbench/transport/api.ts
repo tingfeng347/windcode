@@ -1,5 +1,11 @@
 import { getAuthToken, getServerBaseUrl } from '@/api/client'
 
+/** Resolve a host-served workbench asset/route against the active dual-engine server URL. */
+export function workbenchAssetUrl(path: string): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`
+  return `${getServerBaseUrl()}${normalized}`
+}
+
 /** A request that never reached the host says nothing about which call failed; name it, and let
  *  the startup race heal itself the same way a just-published session already does. */
 export class ApiError extends Error {

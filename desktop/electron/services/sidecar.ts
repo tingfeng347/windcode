@@ -191,6 +191,12 @@ export function resolveWorkbenchHostCommand(options: ResolveSidecarOptions = {})
   }
 }
 
+function parseOptionalPort(raw: string | undefined): number | null {
+  if (!raw) return null
+  const num = Number(raw.trim())
+  return Number.isInteger(num) && num >= 1 && num <= 65535 ? num : null
+}
+
 export function pickFreePort(host = '127.0.0.1'): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = net.createServer()
@@ -294,29 +300,59 @@ export async function createDualEngineProxy(
     return harnessPort
   }
 
+  const upstreamAgent = new http.Agent({ keepAlive: false })
+  const loopbackOriginPattern = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i
+
   const server = http.createServer((req, res) => {
     const targetPort = pickTargetPort(req.url)
+    const upstreamHeaders: http.OutgoingHttpHeaders = { ...req.headers }
+    delete upstreamHeaders.connection
+    delete upstreamHeaders['keep-alive']
+
     const proxyReq = http.request(
       {
         hostname: host,
         port: targetPort,
         path: req.url ?? '/',
         method: req.method ?? 'GET',
-        headers: req.headers,
+        headers: upstreamHeaders,
+        agent: upstreamAgent,
       },
       proxyRes => {
         res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers)
         proxyRes.pipe(res)
       },
     )
+    req.on('aborted', () => {
+      proxyReq.destroy()
+    })
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        proxyReq.destroy()
+      }
+    })
     proxyReq.on('error', err => {
       if (!res.headersSent) {
-        res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
+        const headers: http.OutgoingHttpHeaders = {
+          'content-type': 'text/plain; charset=utf-8',
+        }
+        const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
+        if (loopbackOriginPattern.test(origin)) {
+          headers['access-control-allow-origin'] = origin
+          headers['access-control-allow-credentials'] = 'true'
+          headers.vary = 'Origin'
+        }
+        res.writeHead(502, headers)
       }
       res.end(`Proxy error: ${err.message}`)
     })
     req.pipe(proxyReq)
   })
+
+  // Keep idle HTTP keep-alive sockets open longer than Chromium's socket pool
+  // to avoid half-closed connection races on loopback requests.
+  server.keepAliveTimeout = 65_000
+  server.headersTimeout = 66_000
 
   server.on('upgrade', (req, socket, head) => {
     const targetPort = pickTargetPort(req.url)
@@ -357,6 +393,7 @@ export async function createDualEngineProxy(
     url: `http://${host}:${addr.port}`,
     close: () =>
       new Promise<void>(resolve => {
+        upstreamAgent.destroy()
         server.closeAllConnections?.()
         server.close(() => resolve())
       }),
@@ -431,7 +468,7 @@ export class SidecarManager {
     this.workbenchExitError = null
 
     const resolvedWorkspace = path.resolve(workspace)
-    const harnessPort = await pickFreePort('127.0.0.1')
+    const harnessPort = parseOptionalPort(process.env.WINDCODE_HARNESS_PORT) ?? await pickFreePort('127.0.0.1')
     const { command, argsPrefix, cwd } = resolveSidecarCommand()
     const args = [
       ...argsPrefix,
@@ -479,7 +516,7 @@ export class SidecarManager {
       let workbenchPort: number | null = null
       const wbCmd = resolveWorkbenchHostCommand({ cwd: cwd ?? resolvedWorkspace })
       if (wbCmd) {
-        workbenchPort = await pickFreePort('127.0.0.1')
+        workbenchPort = parseOptionalPort(process.env.WINDCODE_WORKBENCH_PORT) ?? await pickFreePort('127.0.0.1')
         const wbUrl = `http://127.0.0.1:${workbenchPort}`
         const wbArgs = [
           ...wbCmd.argsPrefix,

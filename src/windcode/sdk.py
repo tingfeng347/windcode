@@ -476,6 +476,9 @@ class Windcode:
     def clear_sessions(self) -> int:
         return self._sessions.clear()
 
+    def delete_session(self, session_id: str) -> bool:
+        return self._sessions.delete(session_id)
+
     def rewind_session(
         self,
         session_id: str,

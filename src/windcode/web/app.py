@@ -54,6 +54,9 @@ def create_web_app(
     app = FastAPI(title="Windcode Harness Server", version=VERSION, lifespan=lifespan)
     app.state.runtime = manager
     app.state.auth_store = auth_store
+    # Register AccessControl before CORS so CORSMiddleware stays outermost
+    # and attaches loopback CORS headers to 401/403/404 responses as well.
+    app.add_middleware(AccessControlMiddleware, auth_store=auth_store)
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
@@ -61,7 +64,6 @@ def create_web_app(
         allow_headers=["*"],
         allow_credentials=True,
     )
-    app.add_middleware(AccessControlMiddleware, auth_store=auth_store)
 
     @app.exception_handler(KeyError)
     async def key_error_handler(_request: Request, exc: KeyError) -> Response:

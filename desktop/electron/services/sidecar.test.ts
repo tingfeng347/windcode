@@ -199,4 +199,21 @@ describe('resolveWorkbenchHostCommand & createDualEngineProxy', () => {
       await new Promise<void>(r => workbench.close(() => r()))
     }
   })
+
+  it('keeps long keepAliveTimeout and attaches loopback CORS headers on 502 error', async () => {
+    const deadPort = await pickFreePort('127.0.0.1')
+    const proxy = await createDualEngineProxy(deadPort, null)
+    try {
+      expect(proxy.server.keepAliveTimeout).toBeGreaterThanOrEqual(60_000)
+
+      const res = await fetch(`${proxy.url}/api/v1/workspaces`, {
+        headers: { Origin: 'http://127.0.0.1:5173' },
+      })
+      expect(res.status).toBe(502)
+      expect(res.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:5173')
+      expect(res.headers.get('access-control-allow-credentials')).toBe('true')
+    } finally {
+      await proxy.close()
+    }
+  })
 })

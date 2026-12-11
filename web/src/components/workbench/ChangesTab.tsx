@@ -71,49 +71,51 @@ export function ChangesTab({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2 text-xs">
-        <span className="font-medium text-[var(--text-primary)]">
-          工作区变更 ({changes.length})
-        </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setSplitView(v => !v)}
-            title={splitView ? '切换为 Unified 视图' : '切换为 Split 视图'}
-            className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-          >
-            {splitView ? <Rows2 size={13} /> : <Columns2 size={13} />}
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadChanges()}
-            title="刷新变更"
-            className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-          >
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-          </button>
-        </div>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="dsh-rpanel-subheader">
+        <span className="dsh-rpanel-path is-file">工作区变更 ({changes.length})</span>
+        <button
+          type="button"
+          onClick={() => setSplitView(v => !v)}
+          aria-pressed={splitView}
+          title={splitView ? '切换为 Unified 视图' : '切换为 Split 视图'}
+          aria-label={splitView ? '切换为 Unified 视图' : '切换为 Split 视图'}
+          className="dsh-rpanel-tool"
+        >
+          {splitView ? <Rows2 /> : <Columns2 />}
+        </button>
+        <button
+          type="button"
+          onClick={() => void loadChanges()}
+          title="刷新变更"
+          aria-label="刷新变更"
+          className="dsh-rpanel-tool"
+        >
+          <RefreshCw className={loading ? 'animate-spin' : ''} />
+        </button>
       </div>
 
       {changes.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-xs text-[var(--text-tertiary)]">
+        <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-[13px] text-[var(--dsw-alias-label-tertiary)]">
           <FileDiff size={24} className="mb-2 opacity-50" />
           <div>当前工作区没有未提交的 Git 变更</div>
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="max-h-44 shrink-0 divide-y divide-[var(--border-subtle)] overflow-y-auto border-b border-[var(--border-subtle)]">
+          <div
+            className="max-h-44 shrink-0 overflow-y-auto p-1.5"
+            style={{ borderBottom: '0.5px solid var(--dsw-alias-border-l3)' }}
+          >
             {changes.map(item => {
               const active = item.path === selectedDiffPath
               return (
                 <div
                   key={item.path}
                   onClick={() => openDiffFile(item.path)}
-                  className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-xs ${
+                  className={`flex cursor-pointer items-center gap-2 rounded-[var(--dsw-radius-md)] px-2.5 py-1.5 text-[12.5px] transition-colors ${
                     active
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
+                      ? 'bg-[var(--dsw-alias-interactive-bg-active)] text-[var(--dsw-alias-label-primary)] font-medium'
+                      : 'text-[var(--dsw-alias-label-primary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)]'
                   }`}
                 >
                   <span
@@ -127,13 +129,13 @@ export function ChangesTab({ workspaceId }: { workspaceId: string }) {
                   >
                     {item.status}
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">
+                  <span className="min-w-0 flex-1 truncate font-mono text-[12px]">
                     {item.path}
                   </span>
-                  <span className="tabular-nums font-mono text-[10px] text-[var(--status-green)]">
+                  <span className="tabular-nums font-mono text-[11px] text-[var(--status-green)]">
                     +{item.additions}
                   </span>
-                  <span className="tabular-nums font-mono text-[10px] text-[var(--status-red)]">
+                  <span className="tabular-nums font-mono text-[11px] text-[var(--status-red)]">
                     -{item.deletions}
                   </span>
                   <button
@@ -143,19 +145,19 @@ export function ChangesTab({ workspaceId }: { workspaceId: string }) {
                       void handleRevert(item.path)
                     }}
                     title="撤销此文件更改"
-                    className="rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--status-red-soft)] hover:text-[var(--status-red)]"
+                    className="rounded p-1 text-[var(--dsw-alias-label-tertiary)] hover:bg-[var(--status-red-soft)] hover:text-[var(--status-red)]"
                   >
-                    <RotateCcw size={11} />
+                    <RotateCcw size={12} />
                   </button>
                 </div>
               )
             })}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto bg-[var(--surface-canvas)] text-[12px]">
+          <div className="min-h-0 flex-1 overflow-auto bg-[var(--dsw-alias-bg-base)] text-[12px]">
             {diff ? (
               diff.binary ? (
-                <div className="p-4 text-xs text-[var(--text-tertiary)]">
+                <div className="p-4 text-[13px] text-[var(--dsw-alias-label-tertiary)]">
                   二进制文件，无法展示文本 Diff。
                 </div>
               ) : (
@@ -169,7 +171,9 @@ export function ChangesTab({ workspaceId }: { workspaceId: string }) {
                 />
               )
             ) : (
-              <div className="p-4 text-xs text-[var(--text-tertiary)]">选择上方文件查看 Diff</div>
+              <div className="p-4 text-[13px] text-[var(--dsw-alias-label-tertiary)]">
+                选择上方文件查看 Diff
+              </div>
             )}
           </div>
         </div>

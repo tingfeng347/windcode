@@ -91,13 +91,13 @@ export function DshConversationPanel({ visible, width, statusHeight, editor = fa
   useLayoutEffect(() => {
     if (!visible) return
     const target = document.querySelector<HTMLElement>(editor ? '[data-dvw-conversation-editor]' : '.dvw-chat-body')
-    target?.setAttribute('data-dvw-conversation-panel', editor ? 'editor' : '')
+    target?.setAttribute('data-dvw-embedded-root', editor ? 'editor' : '')
     target?.style.setProperty('--dvw-chat-width', `${width}px`)
     target?.style.setProperty('--dvw-status-height', `${statusHeight}px`)
     document.body.setAttribute('data-dvw-conversation-active', '')
     onRootChange?.(target)
     return () => {
-      target?.removeAttribute('data-dvw-conversation-panel')
+      target?.removeAttribute('data-dvw-embedded-root')
       target?.style.removeProperty('--dvw-chat-width')
       target?.style.removeProperty('--dvw-status-height')
       document.body.removeAttribute('data-dvw-conversation-active')

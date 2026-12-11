@@ -37,9 +37,11 @@ interface SidebarProps {
   onSessionQueryChange: (q: string) => void
   onSelectWorkspace: (id: string) => void
   onAddWorkspace: (path: string) => Promise<void>
+  onDeleteWorkspace?: (workspace: Workspace) => void
   onCreateWorktree: (branch: string) => Promise<void>
   onNewChat: () => void
   onOpenSession: (session: SessionMeta) => void
+  onDeleteSession?: (session: SessionMeta) => void
   onClearHistory: () => void
 }
 
@@ -56,9 +58,11 @@ export function Sidebar({
   onSessionQueryChange,
   onSelectWorkspace,
   onAddWorkspace,
+  onDeleteWorkspace,
   onCreateWorktree,
   onNewChat,
   onOpenSession,
+  onDeleteSession,
   onClearHistory,
 }: SidebarProps) {
   const sidebarWidth = useUIStore(s => s.sidebarWidth)
@@ -151,9 +155,6 @@ export function Sidebar({
             <span className="truncate text-[14px] font-semibold tracking-tight text-[var(--dsw-alias-label-primary)]">
               windcode
             </span>
-            <span className="shrink-0 rounded-md bg-[var(--dsw-alias-brand-primary)] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider text-[var(--dsw-alias-label-primary-foreground)] uppercase">
-              HARNESS
-            </span>
           </div>
         </>
       ) : (
@@ -162,9 +163,6 @@ export function Sidebar({
             <WindcodeLogo className="h-[18px] w-[18px] shrink-0" />
             <span className="truncate text-[14px] font-semibold tracking-tight text-[var(--dsw-alias-label-primary)]">
               windcode
-            </span>
-            <span className="shrink-0 rounded-md bg-[var(--dsw-alias-brand-primary)] px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wider text-[var(--dsw-alias-label-primary-foreground)] uppercase">
-              HARNESS
             </span>
           </div>
           <button
@@ -395,6 +393,20 @@ export function Sidebar({
                     <Plus size={12} />
                   </button>
                 )}
+                {onDeleteWorkspace && (
+                  <button
+                    type="button"
+                    aria-label={`移除工作区 ${ws.name}`}
+                    title="从列表移除工作区（不删除本地文件）"
+                    onClick={e => {
+                      e.stopPropagation()
+                      onDeleteWorkspace(ws)
+                    }}
+                    className="hidden h-5 w-5 shrink-0 place-items-center rounded text-[var(--dsw-alias-label-tertiary)] transition-colors group-hover:grid group-focus-within:grid hover:bg-[var(--dsw-alias-interactive-bg-hover-danger)] hover:text-[var(--dsw-alias-state-error-primary)]"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                )}
               </div>
 
               {isExpanded && (
@@ -402,33 +414,58 @@ export function Sidebar({
                   {filteredSessions.map(session => {
                     const active = session.session_id === activeSessionId
                     const rt = session.runtime_status ?? 'idle'
+                    const title = session.summary || '未命名会话'
+                    const isRunning = rt === 'running'
                     return (
-                      <button
+                      <div
                         key={session.session_id}
-                        type="button"
-                        onClick={() => onOpenSession(session)}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition-colors ${
+                        className={`group/session relative flex items-center rounded-lg transition-colors ${
                           active
                             ? 'bg-[var(--dsw-specific-sidebar-nav-item-active-accent)] font-medium text-[var(--dsw-alias-label-primary)]'
                             : 'text-[var(--dsw-alias-label-secondary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)] hover:text-[var(--dsw-alias-label-primary)]'
                         }`}
                       >
-                        <span
-                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                            rt === 'running'
-                              ? 'animate-pulse bg-[var(--dsw-alias-link)]'
-                              : rt.startsWith('waiting')
-                                ? 'bg-[var(--dsw-alias-state-warn-primary)]'
-                                : 'bg-transparent'
-                          }`}
-                        />
-                        <span className="min-w-0 flex-1 truncate">
-                          {session.summary || '未命名会话'}
-                        </span>
-                        <span className="shrink-0 text-[10.5px] text-[var(--dsw-alias-label-tertiary)] tabular-nums">
-                          {formatRelativeTime(session.updated_at)}
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenSession(session)}
+                          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-[12.5px]"
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                              isRunning
+                                ? 'animate-pulse bg-[var(--dsw-alias-link)]'
+                                : rt.startsWith('waiting')
+                                  ? 'bg-[var(--dsw-alias-state-warn-primary)]'
+                                  : 'bg-transparent'
+                            }`}
+                          />
+                          <span className="min-w-0 flex-1 truncate">{title}</span>
+                          <span
+                            className={`shrink-0 text-[10.5px] text-[var(--dsw-alias-label-tertiary)] tabular-nums ${
+                              onDeleteSession
+                                ? 'group-hover/session:hidden group-focus-within/session:hidden'
+                                : ''
+                            }`}
+                          >
+                            {formatRelativeTime(session.updated_at)}
+                          </span>
+                        </button>
+                        {onDeleteSession && (
+                          <button
+                            type="button"
+                            disabled={isRunning}
+                            aria-label={`删除会话 ${title}`}
+                            title={isRunning ? '运行中的会话无法删除' : '删除会话'}
+                            onClick={e => {
+                              e.stopPropagation()
+                              onDeleteSession(session)
+                            }}
+                            className="mr-1 hidden h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--dsw-alias-label-tertiary)] transition-colors group-hover/session:grid group-focus-within/session:grid hover:bg-[var(--dsw-alias-interactive-bg-hover-danger)] hover:text-[var(--dsw-alias-state-error-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
                     )
                   })}
                   {filteredSessions.length === 0 && (
