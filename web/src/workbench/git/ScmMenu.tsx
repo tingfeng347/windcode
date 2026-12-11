@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { GitChange } from '../shared/types.ts'
 import { Icon } from '../ui/Icon.tsx'
+import { FileIcon } from '../workspace/FileIcon.tsx'
 
 export interface ScmCommand {
   label: string
@@ -10,7 +11,9 @@ export interface ScmCommand {
   divider?: boolean
 }
 
-export function ScmMenu({ commands }: { commands: ScmCommand[] }) {
+export type GitChangesView = 'list' | 'tree'
+
+export function ScmMenu({ commands, label = '更多操作' }: { commands: ScmCommand[]; label?: string }) {
   const [open, setOpen] = useState(false)
   const [group, setGroup] = useState('')
   const root = useRef<HTMLDivElement>(null)
@@ -79,13 +82,21 @@ export function ScmMenu({ commands }: { commands: ScmCommand[] }) {
   return <div className="dvw-scm-menu-anchor" ref={root} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false)
   }}>
-    <button ref={trigger} className="dvw-icon" title="更多操作" aria-label="更多操作" aria-haspopup="menu" aria-expanded={open} onClick={() => { setGroup(''); setOpen(!open) }}>•••</button>
-    {open && <div className="dvw-scm-menu" ref={menu} role="menu" aria-label="更多操作" onKeyDown={keys}>{rows(commands)}</div>}
+    <button ref={trigger} className="dvw-icon" title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => { setGroup(''); setOpen(!open) }}>•••</button>
+    {open && <div className="dvw-scm-menu" ref={menu} role="menu" aria-label={label} onKeyDown={keys}>{rows(commands)}</div>}
     {open && activeGroup?.children && <div key={group} className="dvw-scm-menu" ref={sub} role="menu" aria-label={group} onKeyDown={keys}>{rows(activeGroup.children)}</div>}
   </div>
 }
 
 interface ChangeFolder { folders: Map<string, ChangeFolder>; files: GitChange[] }
+
+function ChangeFolderRow({ name, children }: { name: string; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(true)
+  return <details className="dvw-change-folder" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary><Icon name={expanded ? 'chevron-down' : 'chevron-right'} className="dvw-chevron"/><FileIcon name={name} directory expanded={expanded}/><span>{name}</span></summary>
+    {children}
+  </details>
+}
 
 export function ChangeList({ files, tree, sort, renderFile }: { files: GitChange[]; tree: boolean; sort: 'path' | 'name' | 'status'; renderFile(file: GitChange): ReactNode }) {
   const ordered = [...files].sort((a, b) => {
@@ -104,7 +115,7 @@ export function ChangeList({ files, tree, sort, renderFile }: { files: GitChange
   }
   function render(folder: ChangeFolder): ReactNode {
     return <>{Array.from(folder.folders, ([name, child]) =>
-      <details className="dvw-change-folder" open key={name}><summary><Icon name="folder"/> {name}</summary>{render(child)}</details>)}{folder.files.map(renderFile)}</>
+      <ChangeFolderRow name={name} key={name}>{render(child)}</ChangeFolderRow>)}{folder.files.map(renderFile)}</>
   }
   return <>{render(root)}</>
 }
