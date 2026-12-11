@@ -23,7 +23,14 @@
     "pack:check": "pnpm publish --dry-run --access public --no-git-checks",
     "web:build": "pnpm --dir web build",
     "web:dev": "node scripts/web-dev.mjs",
-    "web:test": "pnpm --dir web test"
+    "web:test": "pnpm --dir web test",
+    "desktop:dev": "pnpm --dir desktop dev",
+    "desktop:build": "pnpm --dir desktop build",
+    "desktop:package": "pnpm --dir desktop package",
+    "desktop:test": "pnpm --dir desktop test",
+    "workbench:typecheck": "pnpm --dir workbench-host typecheck",
+    "workbench:build": "pnpm --dir workbench-host build",
+    "workbench:test": "pnpm --dir workbench-host test"
   },
   "repository": {
     "type": "git",

@@ -1,314 +1,689 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Menu, PanelRightClose } from 'lucide-react'
-import { Chat } from './components/Chat'
-import { Composer } from './components/Composer'
-import { DetailsPanel } from './components/DetailsPanel'
-import { SettingsPanel } from './components/SettingsPanel'
-import { Sidebar } from './components/Sidebar'
-import { IconButton } from './components/IconButton'
-import { api, json } from './api'
-import { applyEnvelope, recordsToTranscript } from './transcript'
-import { useTheme } from './theme'
-import type {
-  Bootstrap, EventEnvelope, PermissionMode, SessionMeta, SessionRecord, SlashCommand,
-  TranscriptItem, Workspace,
-} from './types'
-import css from './App.module.css'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api, jsonBody, setAuthRequiredHandler, setServerBaseUrl } from '@/api/client'
+import {
+  createSessionSocket,
+  createWorkspaceSocket,
+  type ResilientWebSocket,
+} from '@/api/websocket'
+import { RemoteLoginGate } from '@/components/auth/RemoteLoginGate'
+import { Composer } from '@/components/chat/Composer'
+import { MessageList } from '@/components/chat/MessageList'
+import { Sidebar } from '@/components/layout/Sidebar'
+import { TabBar } from '@/components/layout/TabBar'
+import { ToastContainer } from '@/components/layout/ToastContainer'
+import { CommandPalette } from '@/components/search/CommandPalette'
+import { SettingsModal } from '@/components/settings/SettingsModal'
+import { VscodeWorkbenchShell } from '@/components/ide/VscodeWorkbenchShell'
+import { WorkspaceSwitcherModal } from '@/components/ide/WorkspaceSwitcherModal'
+import { WorkbenchDrawer } from '@/components/workbench/WorkbenchDrawer'
+import { getDesktopHost } from '@/lib/desktopHost'
+import type { EventEnvelope } from '@/lib/transcript'
+import { useChatStore } from '@/stores/chatStore'
+import { useIdeStore } from '@/stores/ideStore'
+import { useSessionStore } from '@/stores/sessionStore'
+import { useSettingsStore } from '@/stores/settingsStore'
+import { useTabStore } from '@/stores/tabStore'
+import { useUIStore } from '@/stores/uiStore'
+import { useWorkspaceStore } from '@/stores/workspaceStore'
+import type { PermissionMode, SessionMeta, SessionStateSnapshot } from '@/types'
 
-type ApprovalItem = Extract<TranscriptItem, { type: 'approval' }>
-type QuestionItem = Extract<TranscriptItem, { type: 'question' }>
-
-const commandBlocklistWhileRunning = ['new', 'resume', 'rewind', 'model', 'extensions', 'memory']
+const COMMAND_BLOCKLIST_WHILE_RUNNING = new Set([
+  'new',
+  'resume',
+  'rewind',
+  'model',
+  'extensions',
+  'memory',
+])
 
 export function App() {
-  const [theme, setTheme] = useTheme()
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [workspace, setWorkspace] = useState<Workspace | null>(null)
-  const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null)
-  const [sessions, setSessions] = useState<SessionMeta[]>([])
-  const [sessionId, setSessionId] = useState<string | null>(null)
-  const [items, setItems] = useState<TranscriptItem[]>([])
-  const [prompt, setPrompt] = useState('')
-  const [activeRun, setActiveRun] = useState<string | null>(null)
-  const [permission, setPermission] = useState<PermissionMode>('default')
-  const [model, setModel] = useState('')
-  const [collapsed, setCollapsed] = useState(false)
-  const [settings, setSettings] = useState(false)
-  const [detail, setDetail] = useState<TranscriptItem | null>(null)
+  const [authNeeded, setAuthNeeded] = useState(false)
   const [connected, setConnected] = useState(false)
-  const [connectionFailed, setConnectionFailed] = useState(false)
-  const [sessionQuery, setSessionQuery] = useState('')
-  const [error, setError] = useState('')
-  const [commands, setCommands] = useState<SlashCommand[]>([])
-  const streamSequence = useRef(0)
+  const [prompt, setPrompt] = useState('')
+  const [bootstrapped, setBootstrapped] = useState(false)
 
-  const loadWorkspace = useCallback(async (id: string) => {
-    const [nextBootstrap, nextSessions, nextCommands] = await Promise.all([
-      api<Bootstrap>(`/api/v1/bootstrap?workspace_id=${id}`),
-      api<SessionMeta[]>(`/api/v1/workspaces/${id}/sessions`),
-      api<{ items: SlashCommand[] }>(`/api/v1/workspaces/${id}/commands`),
-    ])
-    setBootstrap(nextBootstrap); setWorkspace(nextBootstrap.workspace); setWorkspaces(nextBootstrap.workspaces)
-    setSessions(nextSessions); setPermission(nextBootstrap.permission_mode)
-    setCommands(nextCommands.items)
-    const defaultProvider = nextBootstrap.providers.find(item => item.is_default) ?? nextBootstrap.providers[0]
-    setModel(defaultProvider?.alias ?? '')
+  const layoutMode = useUIStore(s => s.layoutMode)
+  const toggleLayoutMode = useUIStore(s => s.toggleLayoutMode)
+  const sidebarOpen = useUIStore(s => s.sidebarOpen)
+  const syncSystemTheme = useUIStore(s => s.syncSystemTheme)
+  const openSettings = useUIStore(s => s.openSettings)
+  const pushToast = useUIStore(s => s.pushToast)
+  const resetIdeTabs = useIdeStore(s => s.resetWorkspaceTabs)
+  const toggleIdeChat = useIdeStore(s => s.toggleChat)
+  const toggleIdeBottomPanel = useIdeStore(s => s.toggleBottomPanel)
+  const selectIdeView = useIdeStore(s => s.selectView)
+
+  const workspaces = useWorkspaceStore(s => s.workspaces)
+  const workspace = useWorkspaceStore(s => s.workspace)
+  const bootstrap = useWorkspaceStore(s => s.bootstrap)
+  const gitInfo = useWorkspaceStore(s => s.gitInfo)
+  const commands = useWorkspaceStore(s => s.commands)
+  const selectedModel = useWorkspaceStore(s => s.selectedModel)
+  const permissionMode = useWorkspaceStore(s => s.permissionMode)
+  const wsError = useWorkspaceStore(s => s.error)
+
+  const loadInitial = useWorkspaceStore(s => s.loadInitial)
+  const loadWorkspace = useWorkspaceStore(s => s.loadWorkspace)
+  const refreshGitInfo = useWorkspaceStore(s => s.refreshGitInfo)
+  const addWorkspace = useWorkspaceStore(s => s.addWorkspace)
+  const selectWorkspace = useWorkspaceStore(s => s.selectWorkspace)
+  const createWorktreeWorkspace = useWorkspaceStore(s => s.createWorktreeWorkspace)
+  const setSelectedModel = useWorkspaceStore(s => s.setSelectedModel)
+  const setPermissionMode = useWorkspaceStore(s => s.setPermissionMode)
+
+  const sessions = useSessionStore(s => s.sessions)
+  const sessionQuery = useSessionStore(s => s.query)
+  const setSessionQuery = useSessionStore(s => s.setQuery)
+  const fetchSessions = useSessionStore(s => s.fetchSessions)
+  const updateRuntimeStatus = useSessionStore(s => s.updateRuntimeStatus)
+  const clearAllSessions = useSessionStore(s => s.clearAll)
+
+  const allTabs = useTabStore(s => s.tabs)
+  const activeTabId = useTabStore(s => s.activeTabId)
+  const ensureWorkspaceTab = useTabStore(s => s.ensureWorkspaceTab)
+  const openSessionTab = useTabStore(s => s.openSessionTab)
+  const newDraftTab = useTabStore(s => s.newDraftTab)
+  const activateTab = useTabStore(s => s.activateTab)
+  const closeTab = useTabStore(s => s.closeTab)
+  const bindDraftToSession = useTabStore(s => s.bindDraftToSession)
+  const updateTabTitle = useTabStore(s => s.updateTabTitle)
+  const clearWorkspaceTabs = useTabStore(s => s.clearWorkspaceTabs)
+
+  const bySession = useChatStore(s => s.bySession)
+  const draftItems = useChatStore(s => s.draftItems)
+  const loadSession = useChatStore(s => s.loadSession)
+  const applySessionEnvelope = useChatStore(s => s.applySessionEnvelope)
+  const applyStateSnapshot = useChatStore(s => s.applyStateSnapshot)
+  const appendDraftUserMessage = useChatStore(s => s.appendDraftUserMessage)
+  const appendPendingUserMessage = useChatStore(s => s.appendPendingUserMessage)
+  const appendNotice = useChatStore(s => s.appendNotice)
+  const clearItems = useChatStore(s => s.clearItems)
+  const promoteDraftToSession = useChatStore(s => s.promoteDraftToSession)
+  const respondApproval = useChatStore(s => s.respondApproval)
+  const respondQuestions = useChatStore(s => s.respondQuestions)
+  const respondPlan = useChatStore(s => s.respondPlan)
+  const rewindToRecord = useChatStore(s => s.rewindToRecord)
+
+  const extensions = useSettingsStore(s => s.extensions)
+  const fetchExtensions = useSettingsStore(s => s.fetchExtensions)
+
+  const pairParam = useMemo(() => {
+    if (typeof window === 'undefined') return ''
+    return new URLSearchParams(window.location.search).get('pair') ?? ''
   }, [])
 
-  const refreshBootstrap = useCallback(async () => { if (workspace) await loadWorkspace(workspace.id) }, [loadWorkspace, workspace])
+  // Sync OS appearance changes when theme is set to 'system'
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
+    if (!mq) return
+    const handler = () => syncSystemTheme()
+    mq.addEventListener?.('change', handler)
+    return () => mq.removeEventListener?.('change', handler)
+  }, [syncSystemTheme])
+
+  const initApp = useCallback(async () => {
+    const host = getDesktopHost()
+    const info = await host.getServerInfo()
+    if (host.isDesktop && info.serverUrl) {
+      setServerBaseUrl(info.serverUrl)
+    }
+    const authStatus = await api<{ requires_auth: boolean; remote_enabled: boolean }>(
+      '/api/v1/auth/status',
+    ).catch(() => ({ requires_auth: false, remote_enabled: false }))
+    if (pairParam && authStatus.requires_auth) {
+      setAuthNeeded(true)
+      setBootstrapped(true)
+      return
+    }
+    await loadInitial()
+    setAuthNeeded(false)
+    setBootstrapped(true)
+  }, [loadInitial, pairParam])
 
   useEffect(() => {
-    void api<{ selected?: string; items: Workspace[] }>('/api/v1/workspaces').then(async value => {
-      setWorkspaces(value.items)
-      if (value.selected) await loadWorkspace(value.selected)
-    }).catch(value => setError(String(value)))
-  }, [loadWorkspace])
+    setAuthRequiredHandler(() => {
+      setAuthNeeded(true)
+    })
+    void initApp()
+    return () => setAuthRequiredHandler(null)
+  }, [initApp])
 
+  // Load workspace-scoped sessions & extensions whenever workspace switches
   useEffect(() => {
     if (!workspace) return
-    let closed = false
-    let socket: WebSocket | null = null
-    let retry: number | undefined
-    const connect = () => {
-      const protocol = location.protocol === 'https:' ? 'wss' : 'ws'
-      const eventHost = location.port === '5173' ? '127.0.0.1:8765' : location.host
-      socket = new WebSocket(`${protocol}://${eventHost}/api/v1/events?workspace_id=${workspace.id}&after=${streamSequence.current}`)
-      socket.onopen = () => { setConnected(true); setConnectionFailed(false) }
-      socket.onmessage = event => {
-        const envelope = JSON.parse(event.data) as EventEnvelope
-        streamSequence.current = Math.max(streamSequence.current, envelope.stream_sequence)
-        setItems(current => applyEnvelope(current, envelope))
-        if (envelope.type === 'run.finished' || (envelope.type === 'run.event' && ['run_failed', 'run_cancelled', 'run_completed'].includes(String(envelope.payload.kind)))) {
-          setActiveRun(null)
-          void api<SessionMeta[]>(`/api/v1/workspaces/${workspace.id}/sessions`).then(setSessions)
-        }
+    resetIdeTabs()
+    ensureWorkspaceTab(workspace.id)
+    void fetchSessions(workspace.id)
+    void fetchExtensions(workspace.id).catch(() => {})
+  }, [workspace, resetIdeTabs, ensureWorkspaceTab, fetchSessions, fetchExtensions])
+
+  // Global workbench shortcuts (Shift+Cmd/Ctrl+V mode switch, Ctrl/Cmd+Alt+B chat, Ctrl+` terminal)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const cmdOrCtrl = e.metaKey || e.ctrlKey
+      if (cmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'v') {
+        e.preventDefault()
+        toggleLayoutMode()
+        return
       }
-      socket.onerror = () => {
-        if (closed) return
-        setConnected(false)
-        setConnectionFailed(true)
-        setError('实时连接失败，正在重试。请确认 Windcode Web 服务正在运行。')
+      if (layoutMode !== 'vscode') return
+      if (cmdOrCtrl && e.altKey && e.code === 'KeyB') {
+        e.preventDefault()
+        toggleIdeChat()
+        return
       }
-      socket.onclose = () => {
-        if (closed) return
-        setConnected(false)
-        retry = window.setTimeout(connect, 1200)
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.code === 'Backquote') {
+        e.preventDefault()
+        toggleIdeBottomPanel('terminal')
+        return
+      }
+      if (cmdOrCtrl && e.shiftKey && e.code === 'KeyE') {
+        e.preventDefault()
+        selectIdeView('explorer')
+      } else if (cmdOrCtrl && e.shiftKey && e.code === 'KeyG') {
+        e.preventDefault()
+        selectIdeView('git')
       }
     }
-    connect()
-    return () => { closed = true; if (retry) clearTimeout(retry); socket?.close() }
-  }, [workspace])
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [layoutMode, toggleLayoutMode, toggleIdeChat, toggleIdeBottomPanel, selectIdeView])
 
-  const addWorkspace = async (path: string) => {
-    const entry = await api<Workspace>('/api/v1/workspaces', json('POST', { path }))
-    await loadWorkspace(entry.id)
-  }
+  const workspaceTabs = useMemo(
+    () => (workspace ? allTabs.filter(t => t.workspaceId === workspace.id) : []),
+    [allTabs, workspace],
+  )
+  const activeTab = workspaceTabs.find(t => t.id === activeTabId) ?? workspaceTabs[0] ?? null
+  const activeSessionId = activeTab?.sessionId ?? null
+  const currentSlice = activeSessionId ? bySession[activeSessionId] : undefined
+  const items = activeSessionId ? (currentSlice?.items ?? []) : draftItems
+  const activeRunId = currentSlice?.activeRunId ?? null
+  const contextUsage = currentSlice?.contextUsage ?? null
+  const queuedPrompts = currentSlice?.queuedPrompts ?? []
+  const subagents = currentSlice?.subagents ?? []
 
-  const deleteWorkspace = async (id: string) => {
-    await api(`/api/v1/workspaces/${id}`, json('DELETE', {}))
-    setSessionId(null); setItems([]); setActiveRun(null); setDetail(null); streamSequence.current = 0
-    const remaining = await api<{ selected?: string | null; items: Workspace[] }>('/api/v1/workspaces')
-    setWorkspaces(remaining.items)
-    if (remaining.selected) {
-      await loadWorkspace(remaining.selected)
-    } else {
-      setWorkspace(null); setBootstrap(null); setSessions([])
-    }
-  }
+  // Load historical session records when opening an uncached session tab
+  useEffect(() => {
+    if (!workspace || !activeSessionId) return
+    if (currentSlice?.loaded) return
+    void loadSession(workspace.id, activeSessionId).catch(err => {
+      pushToast(err instanceof Error ? err.message : String(err), 'error')
+    })
+  }, [workspace, activeSessionId, currentSlice?.loaded, loadSession, pushToast])
 
-  const selectWorkspace = async (id: string) => {
-    await api(`/api/v1/workspaces/${id}/select`, json('POST'))
-    setSessionId(null); setItems([]); setActiveRun(null); streamSequence.current = 0
-    await loadWorkspace(id)
-  }
-
-  const openSession = async (id: string) => {
+  // Workspace-level WebSocket for sidebar status badges & extension reloads
+  const wsSeqRef = useRef(0)
+  useEffect(() => {
     if (!workspace) return
-    const value = await api<{ records: SessionRecord[] }>(`/api/v1/workspaces/${workspace.id}/sessions/${id}`)
-    setSessionId(id); setItems(recordsToTranscript(value.records)); setDetail(null)
-  }
+    wsSeqRef.current = 0
+    const sock = createWorkspaceSocket(
+      workspace.id,
+      () => wsSeqRef.current,
+      {
+        onStateChange(st) {
+          setConnected(st === 'connected')
+        },
+        onMessage(raw) {
+          const seq = raw.stream_sequence
+          if (typeof seq === 'number') wsSeqRef.current = Math.max(wsSeqRef.current, seq)
+          const type = String(raw.type ?? '')
+          const sid = raw.session_id ? String(raw.session_id) : null
+          const payload = (raw.payload ?? {}) as Record<string, unknown>
+          if (type === 'session.status' && sid) {
+            updateRuntimeStatus(sid, String(payload.status ?? 'idle'))
+          } else if (type === 'run.finished') {
+            if (sid) updateRuntimeStatus(sid, 'idle')
+            void fetchSessions(workspace.id)
+            void refreshGitInfo()
+          } else if (type === 'provider.changed' || type === 'extensions.changed') {
+            void loadWorkspace(workspace.id)
+          }
+        },
+      },
+    )
+    sock.connect()
+    return () => sock.close()
+  }, [workspace, updateRuntimeStatus, fetchSessions, refreshGitInfo, loadWorkspace])
 
-  const newChat = () => { setSessionId(null); setItems([]); setActiveRun(null); setDetail(null) }
-
-  const clearHistory = async () => {
-    if (!workspace || activeRun || sessions.length === 0) return
-    if (!window.confirm('确定清空当前工作区的全部会话历史吗？此操作无法撤销。')) return
-    try {
-      await api(`/api/v1/workspaces/${workspace.id}/sessions`, json('DELETE'))
-      setSessions([]); setSessionId(null); setItems([]); setDetail(null); setError('')
-    } catch (value) {
-      setError(value instanceof Error ? value.message : String(value))
+  // Active Session WebSocket with sync_state & heartbeat
+  const sessionSocketRef = useRef<ResilientWebSocket | null>(null)
+  useEffect(() => {
+    if (!workspace || !activeSessionId) {
+      sessionSocketRef.current = null
+      return
     }
-  }
+    const sock = createSessionSocket(
+      workspace.id,
+      activeSessionId,
+      () => useChatStore.getState().bySession[activeSessionId]?.lastSequence ?? 0,
+      {
+        onMessage(raw) {
+          const type = String(raw.type ?? '')
+          if (type === 'state_snapshot') {
+            applyStateSnapshot(activeSessionId, raw.payload as unknown as SessionStateSnapshot)
+            return
+          }
+          if (type === 'permission.updated') {
+            const p = raw.payload as { mode?: PermissionMode }
+            if (p.mode) setPermissionMode(p.mode)
+            return
+          }
+          applySessionEnvelope(activeSessionId, raw as unknown as EventEnvelope)
+        },
+      },
+    )
+    sessionSocketRef.current = sock
+    sock.connect()
+    return () => {
+      sock.close()
+      if (sessionSocketRef.current === sock) sessionSocketRef.current = null
+    }
+  }, [workspace, activeSessionId, applyStateSnapshot, applySessionEnvelope, setPermissionMode])
 
-  const showNotice = (text: string, tone: 'error' | 'info' = 'info') => {
-    setItems(current => [...current, { id: `command-${Date.now()}`, type: 'notice', tone, text }])
-  }
+  const statusBySession = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const s of sessions) {
+      map[s.session_id] = s.runtime_status ?? 'idle'
+    }
+    for (const [sid, slice] of Object.entries(bySession)) {
+      if (slice.status && slice.status !== 'idle') map[sid] = slice.status
+    }
+    return map
+  }, [sessions, bySession])
 
-  const executeCommand = async (value: string) => {
+  const executeSlashCommand = async (rawText: string) => {
     if (!workspace) return
-    const [rawName, ...argumentsList] = value.slice(1).trim().split(/\s+/)
+    const [rawName, ...args] = rawText.slice(1).trim().split(/\s+/)
     const name = rawName.toLowerCase()
-    const command = commands.find(item => item.name === name)
-    if (!command) { showNotice(`未知命令: /${name}`, 'error'); return }
-    if (activeRun && commandBlocklistWhileRunning.includes(name)) {
-      showNotice(`任务运行期间不能执行 /${name}`, 'error'); return
+    const command = commands.find(c => c.name === name)
+    if (!command) {
+      appendNotice(activeSessionId, `未知命令: /${name}`, 'error')
+      return
+    }
+    if (activeRunId && COMMAND_BLOCKLIST_WHILE_RUNNING.has(name)) {
+      appendNotice(activeSessionId, `任务运行期间不能执行 /${name}`, 'error')
+      return
     }
     if (command.target) {
       const [kind, selector] = command.target.split(':', 2)
       const prefix = kind === 'skill' ? '$' : kind === 'prompt' ? '@prompt:' : '@capability:'
-      setPrompt([`${prefix}${selector}`, ...argumentsList].join(' '))
+      setPrompt([`${prefix}${selector}`, ...args].join(' '))
       return
     }
-    if (name === 'new') { newChat(); showNotice('已新建会话'); return }
-    if (name === 'clear') { setItems([]); return }
-    if (name === 'resume') {
-      if (argumentsList.length !== 1) { showNotice('用法: /resume 会话ID', 'error'); return }
-      const selected = sessions.find(item => item.session_id.startsWith(argumentsList[0]))
-      if (!selected) { showNotice('未找到匹配会话', 'error'); return }
-      await openSession(selected.session_id); return
+    if (name === 'new') {
+      newDraftTab(workspace.id)
+      return
     }
-    if (name === 'rewind') { showNotice('请在左侧选择会话后，从历史记录中回退（Web 回退选择器即将提供）'); return }
+    if (name === 'clear') {
+      clearItems(activeSessionId)
+      return
+    }
     if (name === 'model') {
-      if (argumentsList.length > 1) { showNotice('用法: /model [配置别名]', 'error'); return }
-      if (argumentsList[0]) {
-        if (!bootstrap?.providers.some(item => item.alias === argumentsList[0])) { showNotice(`未知模型: ${argumentsList[0]}`, 'error'); return }
-        setModel(argumentsList[0]); showNotice(`已切换模型: ${argumentsList[0]}`)
-      } else setSettings(true)
+      if (args[0] && bootstrap?.providers.some(p => p.alias === args[0])) {
+        setSelectedModel(args[0])
+        appendNotice(activeSessionId, `已切换模型为 ${args[0]}`)
+      } else {
+        openSettings('providers')
+      }
       return
     }
     if (name === 'compact') {
-      if (argumentsList.length) { showNotice('用法: /compact', 'error'); return }
-      if (!activeRun) { showNotice('压缩需要在任务运行期间执行', 'error'); return }
-      await api(`/api/v1/workspaces/${workspace.id}/runs/${activeRun}/compact`, json('POST')); showNotice('已请求压缩上下文'); return
-    }
-    if (name === 'status') { showNotice(`会话: ${sessionId ?? '新会话'} · 模型: ${model || '未选择'} · 权限: ${permission} · 实时连接: ${connected ? '已连接' : '未连接'}`); return }
-    if (name === 'agents') { showNotice(activeRun ? '子智能体状态将在运行详情中显示' : '当前没有子智能体任务'); return }
-    if (name === 'extensions') { setSettings(true); return }
-    if (name === 'memory') { showNotice('长期记忆管理暂未在 Web 设置中提供，请使用 TUI 的 /memory'); return }
-    if (name === 'quit') { showNotice('Web 界面不能关闭浏览器标签；请关闭此标签页或停止 Windcode Web 服务'); return }
-    if (name === 'help') showNotice(`可用命令:\n${commands.map(item => `/${item.name}  ${item.description}`).join('\n')}`)
-  }
-
-  const send = async () => {
-    if (!workspace || !prompt.trim() || activeRun) return
-    const text = prompt.trim(); setPrompt(''); setError('')
-    if (text.startsWith('/')) {
-      await executeCommand(text)
+      if (!activeRunId) {
+        appendNotice(activeSessionId, '压缩上下文需要在任务运行期间触发', 'error')
+        return
+      }
+      await api(
+        `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/runs/${encodeURIComponent(activeRunId)}/compact`,
+        jsonBody('POST'),
+      )
+      appendNotice(activeSessionId, '已请求压缩上下文')
       return
     }
-    setItems(current => [...current, { id: `pending-${Date.now()}`, type: 'user', text }])
-    try {
-      const run = await api<{ session_id: string; run_id: string }>(`/api/v1/workspaces/${workspace.id}/runs`, json('POST', { prompt: text, session_id: sessionId, model: model || null, permission_mode: permission }))
-      setSessionId(run.session_id); setActiveRun(run.run_id)
-    } catch (value) {
-      setError(value instanceof Error ? value.message : String(value)); setActiveRun(null)
+    if (name === 'extensions') {
+      openSettings('extensions')
+      return
+    }
+    if (name === 'memory') {
+      openSettings('memory')
+      return
+    }
+    if (name === 'status') {
+      appendNotice(
+        activeSessionId,
+        `会话: ${activeSessionId ?? '新会话'} · 模型: ${selectedModel || '未选'} · 权限: ${permissionMode} · 连接: ${connected ? '已连接' : '断开'}`,
+      )
+      return
+    }
+    if (name === 'help') {
+      appendNotice(
+        activeSessionId,
+        `可用命令:\n${commands.map(c => `/${c.name}  ${c.description}`).join('\n')}`,
+      )
     }
   }
 
-  const cancelRun = () => {
-    if (workspace && activeRun) void api(`/api/v1/workspaces/${workspace.id}/runs/${activeRun}/cancel`, json('POST'))
+  const handleSend = async (mode: 'start' | 'steer' | 'queue') => {
+    if (!workspace || !prompt.trim()) return
+    const text = prompt.trim()
+    setPrompt('')
+    if (text.startsWith('/')) {
+      await executeSlashCommand(text)
+      return
+    }
+    try {
+      if (activeSessionId && activeRunId) {
+        if (mode === 'steer') {
+          appendPendingUserMessage(activeSessionId, text)
+        }
+        await api(
+          `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/sessions/${encodeURIComponent(activeSessionId)}/steer`,
+          jsonBody('POST', {
+            prompt: text,
+            mode: mode === 'queue' ? 'queue' : 'steer',
+            model: selectedModel || null,
+            permission_mode: permissionMode,
+          }),
+        )
+        return
+      }
+
+      if (activeSessionId) {
+        appendPendingUserMessage(activeSessionId, text)
+      } else {
+        appendDraftUserMessage(text)
+      }
+
+      const res = await api<{ session_id: string; run_id: string }>(
+        `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/runs`,
+        jsonBody('POST', {
+          prompt: text,
+          session_id: activeSessionId,
+          model: selectedModel || null,
+          permission_mode: permissionMode,
+        }),
+      )
+      if (!activeSessionId && activeTab) {
+        const title = text.slice(0, 28) + (text.length > 28 ? '...' : '')
+        promoteDraftToSession(res.session_id, res.run_id)
+        bindDraftToSession(activeTab.id, res.session_id, title)
+      }
+      void fetchSessions(workspace.id)
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error')
+    }
   }
 
-  const respondApproval = async (item: ApprovalItem, decision: string) => {
-    if (!workspace || !activeRun) return
-    await api(`/api/v1/workspaces/${workspace.id}/runs/${activeRun}/approval`, json('POST', { request_id: item.requestId, decision }))
-    setItems(current => current.filter(value => value.id !== item.id))
+  const handleOpenSession = (session: SessionMeta) => {
+    if (!workspace) return
+    openSessionTab(workspace.id, session.session_id, session.summary || '会话')
   }
 
-  const respondQuestions = async (item: QuestionItem, form: HTMLFormElement) => {
-    if (!workspace || !activeRun) return
-    const answers = Object.fromEntries(new FormData(form).entries())
-    await api(`/api/v1/workspaces/${workspace.id}/runs/${activeRun}/answers`, json('POST', { request_id: item.requestId, answers }))
-    setItems(current => current.filter(value => value.id !== item.id))
+  const handleClearHistory = async () => {
+    if (!workspace) return
+    if (!window.confirm('确定清空当前工作区的全部历史会话吗？此操作无法撤销。')) return
+    try {
+      await clearAllSessions(workspace.id)
+      clearWorkspaceTabs(workspace.id)
+      pushToast('已清空工作区历史会话', 'success')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : String(err), 'error')
+    }
   }
 
-  const changePermission = async (mode: PermissionMode) => {
-    setPermission(mode)
-    if (workspace && activeRun) await api(`/api/v1/workspaces/${workspace.id}/runs/${activeRun}/permission`, json('PATCH', { mode }))
+  const handlePermissionChange = async (mode: PermissionMode) => {
+    setPermissionMode(mode)
+    if (workspace && activeRunId) {
+      await api(
+        `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/runs/${encodeURIComponent(activeRunId)}/permission`,
+        jsonBody('PATCH', { mode }),
+      ).catch(() => {})
+    }
   }
 
-  const sessionTitle = workspace ? sessions.find(item => item.session_id === sessionId)?.summary || '新会话' : '新会话'
+  if (!bootstrapped) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-[var(--surface-canvas)] text-xs text-[var(--text-secondary)]">
+        正在初始化 Windcode 工作台...
+      </div>
+    )
+  }
+
+  if (authNeeded) {
+    return (
+      <RemoteLoginGate
+        initialPairCode={pairParam}
+        onAuthenticated={() => {
+          setAuthNeeded(false)
+          void initApp()
+        }}
+      />
+    )
+  }
+
+  const handleApproval = (reqId: string, decision: string) => {
+    if (workspace && activeSessionId && activeRunId) {
+      void respondApproval(workspace.id, activeSessionId, activeRunId, reqId, decision)
+    }
+  }
+
+  const handleQuestions = (reqId: string, answers: Record<string, string>) => {
+    if (workspace && activeSessionId && activeRunId) {
+      void respondQuestions(workspace.id, activeSessionId, activeRunId, reqId, answers)
+    }
+  }
+
+  const handlePlanDecision = (
+    reqId: string,
+    decision: 'approve' | 'revise' | 'reject',
+    targetMode?: PermissionMode,
+    feedback?: string,
+  ) => {
+    if (workspace && activeSessionId && activeRunId) {
+      void respondPlan(
+        workspace.id,
+        activeSessionId,
+        activeRunId,
+        reqId,
+        decision,
+        targetMode,
+        feedback,
+      ).then(() => {
+        if (decision === 'approve' && targetMode) setPermissionMode(targetMode)
+      })
+    }
+  }
+
+  const handleRewind = (recordId: string) => {
+    if (workspace && activeSessionId && !activeRunId) {
+      void rewindToRecord(workspace.id, activeSessionId, recordId).then(() => {
+        pushToast('已回退到选定历史节点', 'success')
+        void fetchSessions(workspace.id)
+      })
+    }
+  }
+
+  const handleCompactRun = () => {
+    if (workspace && activeRunId) {
+      void api(
+        `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/runs/${encodeURIComponent(activeRunId)}/compact`,
+        jsonBody('POST'),
+      )
+      pushToast('已触发上下文压缩', 'info')
+    }
+  }
+
+  const handleCancelRun = () => {
+    if (workspace && activeRunId) {
+      void api(
+        `/api/v1/workspaces/${encodeURIComponent(workspace.id)}/runs/${encodeURIComponent(activeRunId)}/cancel`,
+        jsonBody('POST'),
+      )
+    }
+  }
 
   return (
-    <div className={css.app} data-sidebar={collapsed ? 'collapsed' : 'open'} data-details={detail ? 'open' : undefined}>
-      <Sidebar
-        collapsed={collapsed}
-        onToggleCollapsed={() => setCollapsed(value => !value)}
-        workspaces={workspaces}
-        workspace={workspace}
-        onSelectWorkspace={id => void selectWorkspace(id)}
-        onAddWorkspace={addWorkspace}
-        onDeleteWorkspace={deleteWorkspace}
-        onNewChat={newChat}
-        sessions={sessions}
-        sessionId={sessionId}
-        onOpenSession={id => void openSession(id)}
-        sessionQuery={sessionQuery}
-        onSessionQueryChange={setSessionQuery}
-        onClearHistory={() => void clearHistory()}
-        clearDisabled={activeRun !== null || sessions.length === 0}
-        onOpenSettings={() => setSettings(true)}
-        connected={connected}
-        connectionFailed={connectionFailed}
-      />
-      <main className={css.main}>
-        <header className={css.topbar}>
-          <div>
-            <IconButton label="菜单" onClick={() => setCollapsed(value => !value)}><Menu size={18} /></IconButton>
-            <div>
-              <strong>{sessionTitle}</strong>
-              <span>{workspace?.path ?? '先在下方添加本机项目目录'}</span>
-            </div>
-          </div>
-          <div>
-            {workspace && (
-              <span className={css.modelState} data-ready={bootstrap?.model_ready || undefined}>
-                {bootstrap?.model_ready ? model || '模型就绪' : '需要配置模型'}
-              </span>
-            )}
-            {detail && <IconButton label="关闭详情" onClick={() => setDetail(null)}><PanelRightClose size={18} /></IconButton>}
-          </div>
-        </header>
-        <Chat
-          hasWorkspace={!!workspace}
-          items={items}
-          activeRun={activeRun}
-          onAddWorkspace={addWorkspace}
-          onApproval={(item, decision) => void respondApproval(item, decision)}
-          onQuestions={(item, form) => void respondQuestions(item, form)}
-          onOpenDetail={setDetail}
-          onSuggestion={setPrompt}
-        />
-        {workspace && (
-          <Composer
-            prompt={prompt}
-            onPromptChange={setPrompt}
-            commands={commands}
-            model={model}
-            onModelChange={setModel}
-            providers={bootstrap?.providers ?? []}
-            permission={permission}
-            onPermissionChange={mode => void changePermission(mode)}
-            modelReady={!!bootstrap?.model_ready}
-            activeRun={activeRun}
-            error={error}
-            onSend={() => void send()}
-            onCancelRun={cancelRun}
-          />
-        )}
-      </main>
-      <DetailsPanel detail={detail} onClose={() => setDetail(null)} />
-      {settings && workspace && bootstrap && (
-        <SettingsPanel
+    <div className="flex h-full w-full overflow-hidden bg-[var(--surface-canvas)] text-[var(--text-primary)]">
+      {layoutMode === 'vscode' ? (
+        <VscodeWorkbenchShell
           workspace={workspace}
-          bootstrap={bootstrap}
-          theme={theme}
-          setTheme={setTheme}
-          onClose={() => setSettings(false)}
-          onChanged={refreshBootstrap}
+          gitInfo={gitInfo}
+          connected={connected}
+          sessionTitle={activeTab?.title ?? '新对话'}
+          items={items}
+          activeRunId={activeRunId}
+          queuedPrompts={queuedPrompts}
+          subagents={subagents}
+          contextUsage={contextUsage}
+          prompt={prompt}
+          onPromptChange={setPrompt}
+          onMentionFile={path => {
+            setPrompt(prev => (prev.trim() ? `${prev.trimEnd()} @${path} ` : `@${path} `))
+          }}
+          commands={commands}
+          skills={extensions}
+          selectedModel={selectedModel}
+          onModelChange={setSelectedModel}
+          providers={bootstrap?.providers ?? []}
+          permissionMode={permissionMode}
+          onPermissionChange={mode => void handlePermissionChange(mode)}
+          modelReady={bootstrap?.model_ready ?? false}
+          wsError={wsError}
+          onSend={mode => void handleSend(mode)}
+          onCancelRun={handleCancelRun}
+          onCompact={handleCompactRun}
+          onNewChat={() => workspace && newDraftTab(workspace.id)}
+          onAddWorkspace={async p => {
+            await addWorkspace(p)
+          }}
+          onSuggestion={text => setPrompt(text)}
+          onApproval={handleApproval}
+          onQuestions={handleQuestions}
+          onPlanDecision={handlePlanDecision}
+          onRewind={handleRewind}
         />
+      ) : (
+        <>
+          {sidebarOpen && (
+            <Sidebar
+              workspaces={workspaces}
+              workspace={workspace}
+              gitInfo={gitInfo}
+              sessions={sessions}
+              activeSessionId={activeSessionId}
+              sessionQuery={sessionQuery}
+              onSessionQueryChange={setSessionQuery}
+              onSelectWorkspace={id => void selectWorkspace(id)}
+              onAddWorkspace={async p => {
+                await addWorkspace(p)
+              }}
+              onCreateWorktree={async branch => {
+                await createWorktreeWorkspace(branch)
+                pushToast(`已创建隔离 Worktree: ${branch}`, 'success')
+              }}
+              onNewChat={() => workspace && newDraftTab(workspace.id)}
+              onOpenSession={handleOpenSession}
+              onClearHistory={() => void handleClearHistory()}
+            />
+          )}
+
+          <main className="flex min-w-0 flex-1 flex-col">
+            <TabBar
+              tabs={workspaceTabs}
+              activeTabId={activeTab?.id ?? null}
+              statusBySession={statusBySession}
+              gitInfo={gitInfo}
+              contextUsage={contextUsage}
+              canCompact={Boolean(workspace && activeRunId)}
+              connected={connected}
+              onActivateTab={activateTab}
+              onCloseTab={closeTab}
+              onNewTab={() => workspace && newDraftTab(workspace.id)}
+              onCompact={handleCompactRun}
+            />
+
+            <MessageList
+              hasWorkspace={Boolean(workspace)}
+              items={items}
+              activeRunId={activeRunId}
+              queuedPrompts={queuedPrompts}
+              onAddWorkspace={async p => {
+                await addWorkspace(p)
+              }}
+              onSuggestion={text => setPrompt(text)}
+              onApproval={handleApproval}
+              onQuestions={handleQuestions}
+              onPlanDecision={handlePlanDecision}
+              onRewind={handleRewind}
+            />
+
+            {workspace && (
+              <Composer
+                workspaceId={workspace.id}
+                prompt={prompt}
+                onPromptChange={setPrompt}
+                commands={commands}
+                skills={extensions}
+                model={selectedModel}
+                onModelChange={setSelectedModel}
+                providers={bootstrap?.providers ?? []}
+                permission={permissionMode}
+                onPermissionChange={mode => void handlePermissionChange(mode)}
+                modelReady={bootstrap?.model_ready ?? false}
+                activeRunId={activeRunId}
+                error={wsError}
+                onSend={mode => void handleSend(mode)}
+                onCancelRun={handleCancelRun}
+              />
+            )}
+          </main>
+
+          {workspace && (
+            <WorkbenchDrawer
+              workspaceId={workspace.id}
+              runId={activeRunId}
+              subagents={subagents}
+              onMentionFile={path => {
+                setPrompt(prev => (prev.trim() ? `${prev.trimEnd()} @${path} ` : `@${path} `))
+              }}
+            />
+          )}
+        </>
       )}
+
+      <WorkspaceSwitcherModal
+        workspaces={workspaces}
+        activeWorkspace={workspace}
+        activeSessionId={activeSessionId}
+        activeSessions={sessions}
+        onSelectWorkspace={id => selectWorkspace(id)}
+        onAddWorkspace={async p => {
+          await addWorkspace(p)
+        }}
+        onOpenSession={(wsId, session) => {
+          openSessionTab(wsId, session.session_id, session.summary || '会话')
+        }}
+        onNewSession={wsId => newDraftTab(wsId)}
+      />
+
+      <SettingsModal
+        workspaceId={workspace?.id ?? null}
+        onRefreshBootstrap={async () => {
+          if (workspace) await loadWorkspace(workspace.id)
+        }}
+      />
+
+      <CommandPalette
+        workspaceId={workspace?.id ?? null}
+        onNewChat={() => workspace && newDraftTab(workspace.id)}
+        onOpenSession={(sid, summary) => {
+          if (workspace) {
+            openSessionTab(workspace.id, sid, summary)
+            updateTabTitle(sid, summary)
+          }
+        }}
+      />
+
+      <ToastContainer />
     </div>
   )
 }
