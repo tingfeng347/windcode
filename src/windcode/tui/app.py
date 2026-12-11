@@ -201,6 +201,7 @@ class WindcodeApp(App[None]):
         self.query_one("#chat-input", ChatInput).focus()
         self._update_status("loading MCP" if self.client.required_mcp_loading else "idle")
         welcome = self.query_one("#welcome-view", WelcomeView)
+        self.watch(self, "app_focus", welcome.set_logo_focused)
         setup_message = self._model_setup_message()
         mcp_message = self._mcp_status_message()
         if self.client.required_mcp_loading:

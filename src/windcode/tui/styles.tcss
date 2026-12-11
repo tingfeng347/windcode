@@ -27,6 +27,7 @@ Screen {
 
 .welcome-mode #content-shell {
     align: center middle;
+    padding-top: 1;
 }
 
 #welcome-logo {
@@ -181,9 +182,9 @@ Screen {
 }
 
 .welcome-mode #input-area {
-    width: 80%;
+    width: 74%;
     offset-x: 0;
-    padding: 0 1;
+    padding: 1 1;
 }
 
 .welcome-mode #chat-input {
@@ -193,7 +194,7 @@ Screen {
 .welcome-mode #input-dock {
     dock: none;
     align-horizontal: center;
-    padding: 1 2 0 2;
+    padding: 3 2 0 2;
 }
 
 .narrow #input-dock {
@@ -203,6 +204,7 @@ Screen {
 .narrow.welcome-mode #input-area {
     width: 100%;
     offset-x: 0;
+    padding: 0 1;
 }
 
 #command-menu {
