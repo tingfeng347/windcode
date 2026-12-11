@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import os
 import shutil
@@ -10,6 +11,7 @@ import signal
 import struct
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -50,6 +52,16 @@ def _set_winsize(fd: int, rows: int, cols: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, winsize)
 
 
+def build_pty_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Construct PTY environment forcing full xterm color and UTF-8 support."""
+    env = dict(os.environ if base_env is None else base_env)
+    env["TERM"] = "xterm-256color"
+    env["COLORTERM"] = "truecolor"
+    env["TERM_PROGRAM"] = "windcode"
+    env.setdefault("LANG", "en_US.UTF-8")
+    return env
+
+
 def _spawn_pty_shell(cwd: Path, rows: int, cols: int) -> tuple[int, subprocess.Popen[bytes]]:
     if sys.platform == "win32":
         raise NotImplementedError("POSIX PTYs are unavailable on Windows.")
@@ -59,9 +71,7 @@ def _spawn_pty_shell(cwd: Path, rows: int, cols: int) -> tuple[int, subprocess.P
     master_fd, slave_fd = pty.openpty()
     _set_winsize(slave_fd, rows, cols)
     shell = _default_shell()
-    env = dict(os.environ)
-    env.setdefault("TERM", "xterm-256color")
-    env.setdefault("COLORTERM", "truecolor")
+    env = build_pty_env()
     process = subprocess.Popen(
         [shell, "-i"],
         stdin=slave_fd,
@@ -131,15 +141,19 @@ def create_terminal_router() -> APIRouter:
         loop.add_reader(master_fd, on_pty_read)
 
         async def pump_output() -> None:
+            decoder = codecs.getincrementaldecoder("utf-8")("replace")
             try:
                 while True:
                     chunk = await output_queue.get()
                     if chunk is None:
+                        tail = decoder.decode(b"", final=True)
+                        if tail:
+                            await websocket.send_json({"type": "output", "data": tail})
                         await websocket.send_json({"type": "exit", "code": process.poll()})
                         break
-                    await websocket.send_json(
-                        {"type": "output", "data": chunk.decode("utf-8", errors="replace")}
-                    )
+                    text = decoder.decode(chunk)
+                    if text:
+                        await websocket.send_json({"type": "output", "data": text})
             except (WebSocketDisconnect, asyncio.CancelledError, OSError):
                 return
 

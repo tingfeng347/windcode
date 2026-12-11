@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from windcode.sessions import SessionStore
 from windcode.web.app import create_web_app
 from windcode.web.runtime import ActiveSessionRun, WebRuntimeManager
+from windcode.web.ws.terminal import build_pty_env
 
 
 def test_session_ws_ping_pong_and_sync_state_snapshot(tmp_path: Path) -> None:
@@ -85,8 +86,25 @@ class _FakeHandle:
         return ()
 
 
+def test_build_pty_env_overrides_dumb_term(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.setenv("COLORTERM", "")
+    monkeypatch.delenv("LANG", raising=False)
+
+    env = build_pty_env()
+
+    assert env["TERM"] == "xterm-256color"
+    assert env["COLORTERM"] == "truecolor"
+    assert env["TERM_PROGRAM"] == "windcode"
+    assert env["LANG"] == "en_US.UTF-8"
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX PTY test")
-def test_terminal_ws_connects_and_closes_cleanly(tmp_path: Path) -> None:
+def test_terminal_ws_connects_and_closes_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.setenv("SHELL", "/bin/sh")
     workspace = tmp_path / "project"
     workspace.mkdir()
     app = create_web_app(
@@ -101,9 +119,14 @@ def test_terminal_ws_connects_and_closes_cleanly(tmp_path: Path) -> None:
             headers={"origin": "http://localhost:8765"},
         ) as ws:
             ws.send_json({"type": "resize", "cols": 100, "rows": 32})
-            ws.send_json({"type": "input", "data": "exit\n"})
-            # Drain until exit or close without hanging.
-            for _ in range(20):
+            ws.send_json({"type": "input", "data": "printf 'TERM=%s\\n' \"$TERM\"; exit\n"})
+            chunks: list[str] = []
+            for _ in range(30):
                 msg = ws.receive_json()
+                if msg.get("type") == "output" and isinstance(msg.get("data"), str):
+                    chunks.append(msg["data"])
                 if msg.get("type") == "exit":
                     break
+            output = "".join(chunks)
+            assert "TERM=xterm-256color" in output
+            assert "TERM=dumb" not in output

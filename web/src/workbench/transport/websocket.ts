@@ -1,4 +1,4 @@
-import { getAuthToken, getWsBaseUrl } from '@/api/client'
+import { getAuthToken, getServerBaseUrl } from '@/api/client'
 
 export type ConnectionWebSocket = WebSocket
 export type ConnectionWebSocketFactory = (url: string) => ConnectionWebSocket
@@ -39,16 +39,12 @@ export function websocketUrl(
   streamBaseUrl: string | undefined = transportStreamBaseUrl(),
 ): string | undefined {
   const route = path.startsWith('/') ? path : `/${path}`
+  const httpBase = getServerBaseUrl()
+  if (httpBase) {
+    return `${httpBase.replace(/^http/i, 'ws')}${route}`
+  }
   if (WEB_PAGE_PROTOCOLS.has(location.protocol)) {
     if (location.host === '') return undefined
-    // In Vite dev mode (port 5173), Proxy handles /dsh-vscode/ws/* seamlessly on same origin;
-    // when embedded cleanly in Electron or Python server, getWsBaseUrl() or location.host applies.
-    if (typeof window !== 'undefined' && location.host === window.location.host) {
-      const wsBase = getWsBaseUrl()
-      if (wsBase && !location.host.endsWith(':5173')) {
-        return `${wsBase}${route}`
-      }
-    }
     return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${route}`
   }
   const base = networkBase(streamBaseUrl)

@@ -1,3 +1,5 @@
+import { workbenchAssetUrl } from '../transport/api.ts'
+
 export interface PreviewRuntimeModule {
   pdf: {
     GlobalWorkerOptions: { workerSrc: string }
@@ -16,7 +18,7 @@ let attempt = 0
 
 /** Keep the heavy document engines lazy and allow a failed download to retry. */
 export function loadPreviewRuntime(): Promise<PreviewRuntimeModule> {
-  const url = `/dsh-vscode/preview.js?v=${attempt}`
+  const url = workbenchAssetUrl(`/dsh-vscode/preview.js?v=${attempt}`)
   return (loading ??= (import(/* @vite-ignore */ url) as Promise<PreviewRuntimeModule>).catch(error => {
     loading = undefined
     attempt++

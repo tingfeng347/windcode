@@ -89,6 +89,18 @@ class SessionApplication:
             (self.sessions_root / session.session_id).replace(archive_root / session.session_id)
         return len(sessions)
 
+    def delete(self, session_id: str) -> bool:
+        if not session_id or session_id in {".", ".."} or "/" in session_id or "\\" in session_id:
+            return False
+        root = self.sessions_root.resolve()
+        target = (root / session_id).resolve()
+        if target.parent != root or not (target / "meta.json").is_file():
+            return False
+        archive_root = root / ".archive" / uuid4().hex
+        archive_root.mkdir(parents=True, exist_ok=True)
+        target.replace(archive_root / session_id)
+        return True
+
     def rewind(
         self,
         session_id: str,

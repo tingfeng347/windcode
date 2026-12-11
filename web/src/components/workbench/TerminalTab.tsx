@@ -160,20 +160,20 @@ export function TerminalTab({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <div className="flex h-full flex-col bg-[var(--surface-canvas)]">
-      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--surface-sidebar)] px-2 py-1.5 text-xs">
-        <div className="flex items-center gap-1 overflow-x-auto">
+    <div className="flex h-full min-h-0 flex-col bg-[var(--dsw-alias-bg-base)]">
+      <div className="dsh-rpanel-subheader justify-between">
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto scrollbar-none">
           {tabs.map(t => (
             <div
               key={t.id}
               onClick={() => setActiveId(t.id)}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 ${
+              className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--dsw-radius-sm)] px-2.5 text-[12.5px] transition-colors ${
                 t.id === activeId
-                  ? 'bg-[var(--surface-elevated)] font-medium text-[var(--text-primary)] shadow-[var(--shadow-sm)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
+                  ? 'bg-[var(--dsw-alias-markdown-tag)] font-medium text-[var(--dsw-alias-label-primary)]'
+                  : 'text-[var(--dsw-alias-label-secondary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)] hover:text-[var(--dsw-alias-label-primary)]'
               }`}
             >
-              <TerminalIcon size={11} />
+              <TerminalIcon size={13} />
               <span>{t.label}</span>
               {tabs.length > 1 && (
                 <button
@@ -182,9 +182,9 @@ export function TerminalTab({ workspaceId }: { workspaceId: string }) {
                     e.stopPropagation()
                     closeTab(t.id)
                   }}
-                  className="rounded p-0.5 hover:bg-[var(--surface-subtle)]"
+                  className="rounded p-0.5 text-[var(--dsw-alias-label-tertiary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)] hover:text-[var(--dsw-alias-label-primary)]"
                 >
-                  <X size={10} />
+                  <X size={11} />
                 </button>
               )}
             </div>
@@ -193,9 +193,10 @@ export function TerminalTab({ workspaceId }: { workspaceId: string }) {
             type="button"
             onClick={addTab}
             title="新建终端"
-            className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+            aria-label="新建终端"
+            className="dsh-rpanel-tool"
           >
-            <Plus size={12} />
+            <Plus />
           </button>
         </div>
 
@@ -203,9 +204,10 @@ export function TerminalTab({ workspaceId }: { workspaceId: string }) {
           type="button"
           onClick={restartActive}
           title="重启当前终端"
-          className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+          aria-label="重启当前终端"
+          className="dsh-rpanel-tool"
         >
-          <RotateCw size={12} />
+          <RotateCw />
         </button>
       </div>
 

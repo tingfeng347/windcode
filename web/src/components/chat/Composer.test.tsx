@@ -89,8 +89,12 @@ describe('Composer popovers', () => {
       />,
     )
 
-    fireEvent.click(screen.getByText('deepseek · deepseek-chat'))
-    expect(screen.getByText('deepseek-chat')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /deepseek-chat/ }))
+    expect(screen.getByText('deepseek')).toBeInTheDocument()
+    expect(screen.getAllByText('deepseek-chat').length).toBeGreaterThanOrEqual(2)
+
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
   it('renders DSH placeholder, + quick inserter, and real-time telemetry row', () => {
@@ -151,5 +155,98 @@ describe('Composer popovers', () => {
     fireEvent.click(screen.getByLabelText('插入引用或指令'))
     fireEvent.click(screen.getByText('引用工作区文件'))
     expect(onPromptChange).toHaveBeenCalledWith('@')
+  })
+
+  it('completes partial slash command on Enter instead of sending incomplete text', () => {
+    const onPromptChange = vi.fn()
+    const onSend = vi.fn()
+    render(
+      <Composer
+        workspaceId="w1"
+        prompt="/n"
+        onPromptChange={onPromptChange}
+        commands={[{ name: 'new', description: '新建会话', target: null }]}
+        skills={[]}
+        model="claude"
+        onModelChange={vi.fn()}
+        providers={[]}
+        permission="default"
+        onPermissionChange={vi.fn()}
+        modelReady={true}
+        activeRunId={null}
+        error=""
+        onSend={onSend}
+        onCancelRun={vi.fn()}
+      />,
+    )
+
+    const textarea = screen.getByPlaceholderText('发消息或创建任务, / 调用指令, @ 文件或对话')
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+
+    expect(onPromptChange).toHaveBeenCalledWith('/new ')
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('sends directly when Enter is pressed on exact matched slash command', () => {
+    const onPromptChange = vi.fn()
+    const onSend = vi.fn()
+    render(
+      <Composer
+        workspaceId="w1"
+        prompt="/new"
+        onPromptChange={onPromptChange}
+        commands={[{ name: 'new', description: '新建会话', target: null }]}
+        skills={[]}
+        model="claude"
+        onModelChange={vi.fn()}
+        providers={[]}
+        permission="default"
+        onPermissionChange={vi.fn()}
+        modelReady={true}
+        activeRunId={null}
+        error=""
+        onSend={onSend}
+        onCancelRun={vi.fn()}
+      />,
+    )
+
+    const textarea = screen.getByPlaceholderText('发消息或创建任务, / 调用指令, @ 文件或对话')
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+
+    expect(onSend).toHaveBeenCalledWith('start')
+    expect(onPromptChange).not.toHaveBeenCalled()
+  })
+
+  it('ignores Enter during IME composition and dismisses popover on Escape', () => {
+    const onPromptChange = vi.fn()
+    const onSend = vi.fn()
+    render(
+      <Composer
+        workspaceId="w1"
+        prompt="/n"
+        onPromptChange={onPromptChange}
+        commands={[{ name: 'new', description: '新建会话', target: null }]}
+        skills={[]}
+        model="claude"
+        onModelChange={vi.fn()}
+        providers={[]}
+        permission="default"
+        onPermissionChange={vi.fn()}
+        modelReady={true}
+        activeRunId={null}
+        error=""
+        onSend={onSend}
+        onCancelRun={vi.fn()}
+      />,
+    )
+
+    const textarea = screen.getByPlaceholderText('发消息或创建任务, / 调用指令, @ 文件或对话')
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true, keyCode: 229 })
+    expect(onPromptChange).not.toHaveBeenCalled()
+    expect(onSend).not.toHaveBeenCalled()
+
+    expect(screen.getByRole('listbox')).toBeInTheDocument()
+    fireEvent.keyDown(textarea, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 })

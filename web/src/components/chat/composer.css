@@ -1,0 +1,345 @@
+/* DSH InputBar + PermissionSelect + ModelSelect + ContextMeter layout */
+
+.dsh-composer-root {
+  flex: none;
+  width: 100%;
+  container-type: inline-size;
+  padding: 2px 12px 8px;
+}
+
+@container (min-width: 521px) {
+  .dsh-composer-root {
+    padding: 4px 28px 10px;
+  }
+}
+
+.dsh-composer-inner {
+  position: relative;
+  width: 100%;
+  max-width: 768px;
+  margin: 0 auto;
+}
+
+.dsh-composer-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  padding-top: 10px;
+  border-radius: 20px;
+  background: var(--dsw-specific-input-major);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.dsh-composer-card:focus-within {
+  border-color: var(--dsw-alias-border-selected, var(--dsw-alias-border-l4));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.07), 0 0 0 0.5px var(--dsw-alias-border-l3);
+}
+
+.dsh-composer-textarea {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  max-height: 180px;
+  padding: 2px 14px 0;
+  border: 0;
+  background: transparent;
+  resize: none;
+  outline: none;
+  font-size: 14px;
+  line-height: 24px;
+  color: var(--dsw-alias-label-primary);
+  caret-color: var(--dsw-alias-state-business-primary);
+}
+
+.dsh-composer-textarea::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+.dsh-composer-textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Single-row toolbar inside the bottom of the composer card */
+.dsh-composer-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 8px 8px 10px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.dsh-composer-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.dsh-composer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+  margin-left: auto;
+}
+
+/* 32px circular + trigger (InputBar.module.css .add) */
+.dsh-composer-add {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dsw-specific-selector);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.dsh-composer-add:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+}
+
+.dsh-composer-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Borderless 28px mode & model chips (PermissionSelect & ModelSelect) */
+.dsh-composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.dsh-composer-chip:hover:not(:disabled),
+.dsh-composer-chip[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-composer-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dsh-composer-chip.is-model {
+  font-weight: 400;
+  max-width: 220px;
+}
+
+.dsh-composer-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-composer-chip-chevron {
+  flex: none;
+  color: var(--dsw-alias-label-caption);
+  transition: transform 120ms ease;
+}
+
+.dsh-composer-chip.is-open .dsh-composer-chip-chevron {
+  transform: rotate(180deg);
+}
+
+@container (max-width: 360px) {
+  .dsh-composer-perm-label {
+    display: none;
+  }
+
+  .dsh-composer-chip {
+    padding: 0 4px 0 6px;
+  }
+}
+
+/* Active run Steer / 排队 segmented control */
+.dsh-composer-runmode {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 28px;
+  padding: 2px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-specific-selector);
+  font-size: 11.5px;
+}
+
+.dsh-composer-runmode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dsh-composer-runmode-btn.is-active {
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-state-business-primary);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Compact stop pill */
+.dsh-composer-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--status-red-soft);
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-composer-stop:hover {
+  opacity: 0.9;
+}
+
+/* 32px DSH primary blue circular send button (InputBar.module.css .primary) */
+.dsh-composer-send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--dsw-alias-button-info-fill);
+  color: var(--dsw-alias-label-on-color);
+  cursor: pointer;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.dsh-composer-send:hover:not(:disabled) {
+  background: var(--dsw-alias-button-info-hover);
+}
+
+.dsh-composer-send:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+/* Floating popover menu surface */
+.dsh-composer-popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  z-index: 70;
+  padding: 4px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-specific-menu);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+}
+
+.dsh-composer-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-composer-menu-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.dsh-composer-menu-item.is-selected {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+/* Below-composer DSH telemetry dock (InputBar .dock + StatsPills + ContextMeter) */
+.dsh-composer-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding-top: 6px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11.5px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-composer-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 1px 6px;
+  border-radius: var(--dsw-radius-sm);
+  white-space: nowrap;
+}
+
+.dsh-composer-ring {
+  flex: none;
+}
+
+.dsh-composer-ring-track {
+  fill: none;
+  stroke: var(--dsw-alias-border-l3);
+  stroke-width: 2;
+}
+
+.dsh-composer-ring-fill {
+  fill: none;
+  stroke: var(--dsw-alias-label-tertiary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 200ms ease;
+}
+
+.dsh-composer-ring-fill.is-warn {
+  stroke: var(--dsw-alias-state-warn-primary);
+}

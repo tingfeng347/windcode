@@ -182,9 +182,6 @@ export function MessageList({
             <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
               今天想一起构建什么？
             </h1>
-            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
-              Pi 极简内核驱动 · 支持 Plan 审批、Worktree 隔离子代理、实时 Diff 审阅与中途 Steer 纠偏
-            </p>
             <div className="mt-6 grid w-full max-w-2xl grid-cols-1 gap-2.5 sm:grid-cols-3">
               {SUGGESTIONS.map(([prompt, Icon, title, desc]) => (
                 <button

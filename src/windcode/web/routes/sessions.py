@@ -36,6 +36,17 @@ def create_sessions_router() -> APIRouter:
             raise HTTPException(409, "cannot clear sessions while a run is active")
         return {"deleted": runtime.require_client().clear_sessions()}
 
+    @router.delete("/api/v1/workspaces/{workspace_id}/sessions/{session_id}")
+    async def delete_session(
+        workspace_id: str, session_id: str, request: Request
+    ) -> dict[str, object]:
+        runtime = await get_runtime_manager(request).get(workspace_id)
+        if session_id in runtime.session_runs:
+            raise HTTPException(409, "cannot delete session while a run is active")
+        if not runtime.require_client().delete_session(session_id):
+            raise HTTPException(404, "session not found")
+        return {"deleted": True, "session_id": session_id}
+
     @router.post("/api/v1/workspaces/{workspace_id}/sessions/{session_id}/rewind")
     async def rewind_session(
         workspace_id: str,

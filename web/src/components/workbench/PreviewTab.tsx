@@ -1,15 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { ExternalLink, Monitor, RefreshCw, Smartphone, Tablet } from 'lucide-react'
 import { getDesktopHost } from '@/lib/desktopHost'
-import { useWorkbenchStore } from '@/stores/workbenchStore'
 
 type ViewportMode = 'desktop' | 'tablet' | 'mobile'
 
 const PRESET_URLS = ['http://127.0.0.1:5173', 'http://127.0.0.1:3000', 'http://127.0.0.1:8000']
 
 export function PreviewTab() {
-  const previewUrl = useWorkbenchStore(s => s.previewUrl)
-  const setPreviewUrl = useWorkbenchStore(s => s.setPreviewUrl)
+  const [previewUrl, setPreviewUrl] = useState('http://127.0.0.1:5173')
   const [inputUrl, setInputUrl] = useState(previewUrl)
   const [viewport, setViewport] = useState<ViewportMode>('desktop')
   const [reloadNonce, setReloadNonce] = useState(0)
