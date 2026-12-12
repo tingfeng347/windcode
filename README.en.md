@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/windcode-neon-wind-core.svg" width="168" alt="Windcode Logo">
+  <img src="desktop/resources/icon.png" width="144" alt="Windcode app icon">
 </p>
 
 <p align="center"><a href="README.md">中文</a> · English</p>
@@ -71,24 +71,40 @@ Common startup options: `--config FILE`, `--model PROVIDER_OR_MODEL`, `--resume 
 
 ## Demo
 
+### Desktop workbench
+
+These screenshots use the Windcode repository as the workspace. The conversation and cache figures come from an offline demo model.
+
 <p align="center">
-  <img src="https://pic1.imgdb.cn/i/033rgL8ytDrAySvBniqhgs.png" width="800" alt="Windcode TUI main workbench">
-  <br><em>Windcode TUI main workbench</em>
+  <img src="docs/images/windcode-desktop-conversation.png" width="850" alt="Windcode Desktop reviewing its own startup flow">
+  <br><em>Reviewing the desktop startup flow in the Windcode repository</em>
 </p>
 
 <p align="center">
-  <img src="https://pic1.imgdb.cn/i/033rhoraACOSdTMUADV8IH.png" width="800" alt="Windcode conversation and tool execution">
-  <br><em>Windcode conversation and tool execution</em>
+  <img src="docs/images/windcode-desktop-context.png" width="850" alt="Windcode Desktop context usage breakdown">
+  <br><em>Context capacity, prompt caching, and usage by category</em>
 </p>
 
 <p align="center">
-  <img src="https://pic1.imgdb.cn/i/033rhryNejzD7nUXIJxqqT.png" width="800" alt="Windcode provider and runtime interface">
-  <br><em>Windcode provider and runtime interface</em>
+  <img src="docs/images/windcode-desktop-git.png" width="850" alt="Windcode Desktop Git commit graph and side-by-side diff">
+  <br><em>Opening a side-by-side diff for context accounting from the commit graph</em>
+</p>
+
+### Terminal UI
+
+<p align="center">
+  <img src="docs/images/windcode-tui-welcome.png" width="850" alt="Windcode TUI welcome screen">
+  <br><em>Welcome screen and prompt input</em>
 </p>
 
 <p align="center">
-  <img src="https://pic1.imgdb.cn/i/033ri07lrFD4Pt6SIu3Maz.png" width="800" alt="Windcode terminal workflow">
-  <br><em>Windcode terminal workflow</em>
+  <img src="docs/images/windcode-tui-conversation.png" width="850" alt="Windcode TUI conversation and file read">
+  <br><em>File read and response in an offline demo session</em>
+</p>
+
+<p align="center">
+  <img src="docs/images/windcode-tui-models.png" width="850" alt="Windcode TUI model picker">
+  <br><em>Use <code>/model</code> to select a model or manage providers</em>
 </p>
 
 ## Commands and Shortcuts
