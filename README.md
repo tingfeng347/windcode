@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/windcode-neon-wind-core.svg" width="168" alt="Windcode Logo">
+  <img src="desktop/resources/icon.png" width="144" alt="Windcode 应用图标">
 </p>
 
 <p align="center">中文 · <a href="README.en.md">English</a></p>
@@ -71,24 +71,40 @@ Web / Server 默认仅监听本机回环地址，支持 `--port`、`--host` 与 
 
 ## 演示
 
+### 桌面工作台
+
+截图以 Windcode 自身仓库为工作区，对话和缓存数据来自离线演示模型。
+
 <p align="center">
-  <img src="https://pic1.imgdb.cn/i/033rgL8ytDrAySvBniqhgs.png" width="800" alt="Windcode TUI 主工作台界面">
-  <br><em>Windcode TUI 主工作台界面</em>
+  <img src="docs/images/windcode-desktop-conversation.png" width="850" alt="Windcode 桌面端在自身仓库中梳理启动流程">
+  <br><em>在 Windcode 仓库中梳理桌面端启动流程</em>
 </p>
 
 <p align="center">
-  <img src="https://pic1.imgdb.cn/i/033rhoraACOSdTMUADV8IH.png" width="800" alt="多轮对话与工具调用执行视图">
-  <br><em>多轮对话与工具调用执行视图</em>
+  <img src="docs/images/windcode-desktop-context.png" width="850" alt="Windcode 桌面端上下文占用分析">
+  <br><em>查看上下文容量、提示词缓存与分类占用</em>
 </p>
 
 <p align="center">
-  <img src="https://pic1.imgdb.cn/i/033rhryNejzD7nUXIJxqqT.png" width="800" alt="Provider 配置与运行时管理界面">
-  <br><em>Provider 配置与运行时管理界面</em>
+  <img src="docs/images/windcode-desktop-git.png" width="850" alt="Windcode 桌面端 Git 提交图和并排差异">
+  <br><em>从提交图打开上下文统计代码的并排差异</em>
+</p>
+
+### 终端界面
+
+<p align="center">
+  <img src="docs/images/windcode-tui-welcome.png" width="850" alt="Windcode TUI 欢迎页">
+  <br><em>启动后的欢迎页与输入区</em>
 </p>
 
 <p align="center">
-  <img src="https://pic1.imgdb.cn/i/033ri07lrFD4Pt6SIu3Maz.png" width="800" alt="终端工作流与验证闭环">
-  <br><em>终端工作流与验证闭环</em>
+  <img src="docs/images/windcode-tui-conversation.png" width="850" alt="Windcode TUI 对话与文件读取">
+  <br><em>离线示例会话中的文件读取与回复</em>
+</p>
+
+<p align="center">
+  <img src="docs/images/windcode-tui-models.png" width="850" alt="Windcode TUI 模型选择">
+  <br><em>通过 <code>/model</code> 选择模型或管理 Provider</em>
 </p>
 
 ## 常用命令与快捷键
