@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { startWorkbenchHostServer, type StartedWorkbenchHost } from '../src/server.ts'
+import { GIT_LOG_PAGE_SIZE } from '../src/shared/git.ts'
+import type { GitCommit, GitRepository, GitStatus } from '../src/shared/types.ts'
 
 async function startMockHarness(workspacePath: string): Promise<{
   server: Server
@@ -161,6 +163,65 @@ describe('Windcode Workbench Host M1', () => {
     expect(body.ok).toBe(true)
     expect(body.value.repository).toBeTruthy()
     expect(body.value.changes.some(change => change.path === 'README.md')).toBe(true)
+  })
+
+  it('discovers nested Git repositories and worktrees and scopes history and changes to the selected repository', async () => {
+    const nested = path.join(repoDir, 'nested')
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+    const post = (method: string, body: Record<string, unknown> = {}) =>
+      fetch(`${hostServer.url}/dsh-vscode/api/${method}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: 'ws-main', ...body }),
+      })
+    async function value<T>(method: string, body?: Record<string, unknown>): Promise<T> {
+      const response = await post(method, body)
+      const result = await response.json() as { ok: boolean; value: T }
+      expect(result.ok, JSON.stringify(result)).toBe(true)
+      return result.value
+    }
+
+    await mkdir(nested)
+    git(nested, 'init', '-q')
+    git(nested, 'config', 'user.email', 'test@windcode.dev')
+    git(nested, 'config', 'user.name', 'Windcode Test')
+    await writeFile(path.join(nested, 'README.md'), '# Nested repository\n')
+    await writeFile(path.join(nested, 'diagram.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><desc>nested</desc></svg>')
+    git(nested, 'add', '.')
+    git(nested, '-c', 'commit.gpgSign=false', 'commit', '-qm', 'nested initial')
+    const rootCommit = git(nested, 'rev-parse', 'HEAD')
+    const tree = git(nested, 'rev-parse', 'HEAD^{tree}')
+    let head = rootCommit
+    for (let index = 1; index <= GIT_LOG_PAGE_SIZE; index++) {
+      head = git(nested, 'commit-tree', tree, '-p', head, '-m', `nested ${index}`)
+    }
+    git(nested, 'reset', '--hard', head)
+    git(repoDir, 'worktree', 'add', '--quiet', '--detach', 'linked')
+    if (process.platform !== 'win32') await symlink(nested, path.join(repoDir, 'alias'), 'dir')
+    await writeFile(path.join(nested, 'README.md'), '# Nested change\n')
+
+    const repositories = await value<GitRepository[]>('git.repositories')
+    expect(repositories.map(repo => repo.path)).toEqual(['.', 'linked', 'nested'])
+    const getLog = (skip: number) => value<GitCommit[]>('git.action', { action: 'log', repository: 'nested', skip })
+    const first = await getLog(0)
+    expect(first).toHaveLength(GIT_LOG_PAGE_SIZE)
+    expect(first[0]?.hash).toBe(head)
+    expect((await getLog(GIT_LOG_PAGE_SIZE)).map(commit => commit.hash)).toEqual([rootCommit])
+    expect(await getLog(GIT_LOG_PAGE_SIZE * 2)).toEqual([])
+    expect((await post('git.action', { action: 'log', repository: 'nested', skip: -1 })).status).toBe(400)
+
+    const status = await value<GitStatus>('git.action', { action: 'stage', repository: 'nested', path: 'README.md' })
+    expect(status.changes).toEqual([expect.objectContaining({ path: 'README.md', staged: true })])
+    expect((await value<GitStatus>('git.status', { repository: '.' })).changes)
+      .toContainEqual(expect.objectContaining({ path: 'README.md', staged: false }))
+
+    const preview = await fetch(`${hostServer.url}/dsh-vscode/file?sessionId=ws-main&repository=nested&path=diagram.svg&commit=${rootCommit}`)
+    expect(preview.status).toBe(200)
+    expect(await preview.text()).toContain('<desc>nested</desc>')
+
+    if (process.platform !== 'win32') expect((await post('git.status', { repository: 'alias' })).status).toBe(403)
+    await rm(path.join(nested, '.git'), { recursive: true })
+    expect((await post('git.action', { action: 'stage', repository: 'nested', path: 'README.md' })).status).toBe(404)
   })
 
   it('serves /dsh-vscode/health and static codicon font asset', async () => {

@@ -24,6 +24,23 @@ class Usage:
     cache_write_tokens: int = 0
 
 
+class ContextCategory(StrEnum):
+    SYSTEM = "system"
+    TOOLS = "tools"
+    SKILLS = "skills"
+    MEMORY = "memory"
+    TOOL_RESULTS = "tool_results"
+    CONVERSATION = "conversation"
+
+
+@dataclass(frozen=True, slots=True)
+class ContextEntry:
+    category: ContextCategory
+    label: str
+    tokens: int
+    count: int = 1
+
+
 @dataclass(frozen=True, slots=True)
 class ToolSchema:
     name: str
@@ -61,6 +78,8 @@ class ToolCallDelta:
 @dataclass(frozen=True, slots=True)
 class ModelUsage:
     usage: Usage
+    # Total provider-reported prompt tokens when a cache-read count is available.
+    prompt_tokens: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

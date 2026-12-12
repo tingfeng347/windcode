@@ -121,12 +121,25 @@ export interface SessionRecord {
   payload: Record<string, unknown>
 }
 
+export type ContextCategory = 'system' | 'tools' | 'skills' | 'memory' | 'tool_results' | 'conversation'
+
+export interface ContextEntry {
+  category: ContextCategory
+  label: string
+  tokens: number
+  count: number
+}
+
 export interface ContextUsage {
+  session_id?: string
   used_tokens: number
   max_tokens: number
   cached_tokens: number
   message_count: number
   compaction_stage: string
+  reserved_output_tokens?: number
+  prompt_tokens?: number | null
+  entries?: ContextEntry[]
 }
 
 export interface QueuedPrompt {

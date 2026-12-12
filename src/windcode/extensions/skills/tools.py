@@ -92,7 +92,9 @@ class SkillCatalog:
         if len(matches) != 1:
             raise ValueError(f"Skill selector is missing or ambiguous: {selector}")
         content = self.loader.load(*matches[0])
-        return content, SourcedContextMessage(content.source_id, content.content)
+        return content, SourcedContextMessage(
+            content.source_id, content.content, skill_name=content.name
+        )
 
 
 class SkillRuntime:
