@@ -58,6 +58,7 @@ async def test_normalizes_responses_stream() -> None:
     usage_event = events[-2]
     assert isinstance(usage_event, ModelUsage)
     assert usage_event.usage.cache_read_tokens == 3
+    assert usage_event.prompt_tokens == 12
     assert events[-1] == ModelCompleted(StopReason.TOOL_USE, usage_event.usage)
 
 

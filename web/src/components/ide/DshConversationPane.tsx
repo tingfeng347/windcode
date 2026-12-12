@@ -48,6 +48,8 @@ export interface DshConversationPaneProps {
   onPermissionChange: (mode: PermissionMode) => void
   modelReady: boolean
   wsError: string
+  onRetryConnection?: () => void
+  retryingConnection?: boolean
   onSend: (mode: 'start' | 'steer' | 'queue') => void
   onCancelRun: () => void
   onCompact: () => void
@@ -93,6 +95,8 @@ export function DshConversationPane({
   onPermissionChange,
   modelReady,
   wsError,
+  onRetryConnection,
+  retryingConnection,
   onSend,
   onCancelRun,
   onCompact,
@@ -317,6 +321,8 @@ export function DshConversationPane({
               modelReady={modelReady}
               activeRunId={activeRunId}
               error={wsError}
+              onRetryConnection={onRetryConnection}
+              retryingConnection={retryingConnection}
               contextUsage={contextUsage}
               turnsCount={computedTurns}
               stepsCount={computedSteps}

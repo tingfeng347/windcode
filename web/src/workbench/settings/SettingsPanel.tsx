@@ -1,3 +1,4 @@
+import type { GitChangesView } from '../git/ScmMenu.tsx'
 import type { GitDiffStyle } from '../editor/MonacoEditor.tsx'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
@@ -25,6 +26,8 @@ export interface WorkbenchSettingsProps {
   setTheme(value: WorkbenchTheme): void
   gitDiffStyle: GitDiffStyle
   setGitDiffStyle(value: GitDiffStyle): void
+  gitChangesView: GitChangesView
+  setGitChangesView(value: GitChangesView): void
   gitLineBlame: boolean
   setGitLineBlame(value: boolean): void
   fontSize: number
@@ -338,6 +341,9 @@ export function WorkbenchSettings(props: WorkbenchSettingsProps) {
 
     <section className="dvw-set-group">
       <h3 className="dvw-set-group-title">Git</h3>
+      <Row title="Git 更改显示方式" description="按目录树或文件列表显示已暂存和未暂存的更改。">
+        <Selector label="Git 更改显示方式" value={props.gitChangesView} options={[['list', '文件列表'], ['tree', '目录树']]} onChange={props.setGitChangesView}/>
+      </Row>
       <Row title="Git 对比样式" description="IDEA / PyCharm 使用并排差异、改动连线和联动滚动。VS Code 使用经典内联差异。">
         <Selector label="Git 对比样式" value={props.gitDiffStyle} options={[['ribbon', 'IDEA / PyCharm（默认）'], ['classic', 'VS Code']]} onChange={props.setGitDiffStyle}/>
       </Row>

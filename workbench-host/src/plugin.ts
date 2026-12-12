@@ -37,6 +37,7 @@ import {
   gitBlameRange,
   gitCommitContext,
   gitPreviewFile,
+  gitRepositories,
   gitStatus,
   listFiles,
   openWorkspaceFromPicker,
@@ -221,14 +222,21 @@ async function loadChatModelCatalog(
 
 const pendingGitStatuses = new Map<string, Promise<GitStatus>>()
 
-function readGitStatus(cwd: string): Promise<GitStatus> {
-  const pending = pendingGitStatuses.get(cwd)
+function readGitStatus(cwd: string, repository?: string): Promise<GitStatus> {
+  const key = `${cwd}\0${JSON.stringify(repository ?? null)}`
+  const pending = pendingGitStatuses.get(key)
   if (pending !== undefined) return pending
-  const request = gitStatus(cwd).finally(() => {
-    if (pendingGitStatuses.get(cwd) === request) pendingGitStatuses.delete(cwd)
+  const request = gitStatus(cwd, repository).finally(() => {
+    if (pendingGitStatuses.get(key) === request) pendingGitStatuses.delete(key)
   })
-  pendingGitStatuses.set(cwd, request)
+  pendingGitStatuses.set(key, request)
   return request
+}
+
+function invalidateGitStatus(cwd: string): void {
+  for (const key of pendingGitStatuses.keys()) {
+    if (key.startsWith(`${cwd}\0`)) pendingGitStatuses.delete(key)
+  }
 }
 
 async function resolveSessionCwd(ctx: HostContext, sessionId: string, req?: IncomingMessage): Promise<string> {
@@ -452,18 +460,19 @@ async function dispatch(
       return sshReplaceSearchResults(sessionId, stringField(body, 'connectionId'), body.files as SearchFileEdits[], signal)
     case 'ssh.git':
       return sshGit(sessionId, stringField(body, 'connectionId'), stringField(body, 'action'), typeof body.path === 'string' ? body.path : undefined, typeof body.value === 'string' ? body.value : undefined, signal)
-    case 'git.status':
-      return readGitStatus(cwd)
-    case 'git.blameRange':
-      return gitBlameRange(cwd, body.source, body.startLine, body.endLine, signal)
-    case 'git.blameLine':
-      return gitBlameLine(cwd, body.source, body.line, signal)
+    case 'git.repositories': return gitRepositories(cwd, signal)
+    case 'git.status': {
+      const repository = body.repository === undefined ? undefined : stringField(body, 'repository')
+      return readGitStatus(cwd, repository)
+    }
+    case 'git.blameRange': return gitBlameRange(cwd, body.source, body.startLine, body.endLine, signal)
+    case 'git.blameLine': return gitBlameLine(cwd, body.source, body.line, signal)
     case 'git.action': {
-      pendingGitStatuses.delete(cwd)
+      invalidateGitStatus(cwd)
       try {
-        return await gitAction(cwd, stringField(body, 'action'), typeof body.path === 'string' ? body.path : undefined, typeof body.value === 'string' ? body.value : undefined)
+        return await gitAction(cwd, stringField(body, 'action'), typeof body.path === 'string' ? body.path : undefined, typeof body.value === 'string' ? body.value : undefined, body.repository, body.skip)
       } finally {
-        pendingGitStatuses.delete(cwd)
+        invalidateGitStatus(cwd)
       }
     }
     case 'editor.inlineCompletion': {
@@ -529,7 +538,7 @@ async function dispatch(
       if (selected === undefined) {
         throw new WorkbenchError('model-unavailable', `所选模型“${selection.model}”当前不可用，请到设置重新选择。`, 409)
       }
-      const context = await gitCommitContext(cwd)
+      const context = await gitCommitContext(cwd, undefined, body.repository)
       const preferences = normalizeCommitPreferences(body.detail, body.language)
       try {
         return { message: await generateCommitMessage(llm, { provider: selected.provider, model: selected.model }, context, signal, preferences) }
@@ -805,7 +814,7 @@ export function apply(ctx: HostContext): void {
           res.writeHead(200, { 'content-type': asset.type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
           res.end(await readFile(asset.path))
         } else {
-          const asset = await gitPreviewFile(cwd, commit, path)
+          const asset = await gitPreviewFile(cwd, commit, path, url.searchParams.get('repository') ?? undefined)
           res.writeHead(200, { 'content-type': asset.type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
           res.end(asset.data)
         }
@@ -864,7 +873,7 @@ export function apply(ctx: HostContext): void {
         const commit = url.searchParams.get('commit')
         if (sessionId === null || path === null) throw new WorkbenchError('bad-request', 'sessionId and path are required')
         const cwd = await resolveSessionCwd(ctx, sessionId, req)
-        const pdf = commit === null ? await officePdf(cwd, path) : await officePdfBuffer((await gitPreviewFile(cwd, commit, path)).data, path)
+        const pdf = commit === null ? await officePdf(cwd, path) : await officePdfBuffer((await gitPreviewFile(cwd, commit, path, url.searchParams.get('repository') ?? undefined)).data, path)
         const info = await stat(pdf.path)
         res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': info.size, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
         createReadStream(pdf.path).on('error', error => res.destroy(error)).pipe(res)

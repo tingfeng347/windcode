@@ -48,6 +48,8 @@ interface ComposerProps {
   modelReady: boolean
   activeRunId: string | null
   error: string
+  onRetryConnection?: () => void
+  retryingConnection?: boolean
   contextUsage?: ContextUsage | null
   turnsCount?: number
   stepsCount?: number
@@ -103,9 +105,12 @@ function computeTelemetry(
   const usedTokens = contextUsage?.used_tokens ?? traceTokens
   const totalLabel = usedTokens > 0 ? formatTokens(usedTokens) : '0'
 
-  let cacheHitPct = 0
-  if (contextUsage && contextUsage.used_tokens > 0) {
-    cacheHitPct = Math.min(100, Math.round((contextUsage.cached_tokens / contextUsage.used_tokens) * 100))
+  let cacheHitPct: number | null = 0
+  const promptTokens = contextUsage?.prompt_tokens ?? contextUsage?.used_tokens ?? 0
+  if (contextUsage?.prompt_tokens === null) {
+    cacheHitPct = null
+  } else if (contextUsage && promptTokens > 0) {
+    cacheHitPct = Math.min(100, Math.round((contextUsage.cached_tokens / promptTokens) * 100))
   } else if (latestTrace?.usage && latestTrace.usage.input_tokens + latestTrace.usage.cache_read_tokens > 0) {
     const denom = latestTrace.usage.input_tokens + latestTrace.usage.cache_read_tokens
     cacheHitPct = Math.min(100, Math.round((latestTrace.usage.cache_read_tokens / denom) * 100))
@@ -143,6 +148,8 @@ export function Composer({
   modelReady,
   activeRunId,
   error,
+  onRetryConnection,
+  retryingConnection = false,
   contextUsage,
   turnsCount = 0,
   stepsCount = 0,
@@ -637,7 +644,7 @@ export function Composer({
           <span className="dsh-composer-stat">
             <Database size={12} className="shrink-0 opacity-75" />
             <span>
-              {telemetry.totalLabel} tok · 缓存命中 {telemetry.cacheHitPct}%
+              {telemetry.totalLabel} tok · 缓存命中 {telemetry.cacheHitPct === null ? '—' : `${telemetry.cacheHitPct}%`}
             </span>
           </span>
           <span className="dsh-composer-stat">
@@ -664,8 +671,19 @@ export function Composer({
         </div>
 
         {error && (
-          <div className="mt-1 px-2 text-center text-xs text-[var(--dsw-alias-state-error-primary)]">
+          <div role="status" className="mt-1 px-2 text-center text-xs text-[var(--dsw-alias-state-error-primary)]">
             {error}
+            {onRetryConnection && (
+              <button
+                type="button"
+                className="ml-2 underline underline-offset-2 disabled:cursor-wait"
+                disabled={retryingConnection}
+                aria-busy={retryingConnection || undefined}
+                onClick={onRetryConnection}
+              >
+                重试连接
+              </button>
+            )}
           </div>
         )}
       </div>

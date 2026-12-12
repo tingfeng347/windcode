@@ -44,6 +44,7 @@ from windcode.runtime.model_turn import (
     ModelTurnRunner,
     RunObservers,
 )
+from windcode.runtime.prompts import PromptParts
 from windcode.runtime.report import ToolExecutionRecord, build_run_result
 from windcode.runtime.scheduler import ScheduledCall, ToolScheduler
 from windcode.runtime.tool_turn import ToolTurnRunner
@@ -140,10 +141,10 @@ class AgentLoop:
 
     @property
     def system_prompt(self) -> str:
-        return self.model.system_prompt
+        return self.model.prompt_text
 
     @system_prompt.setter
-    def system_prompt(self, value: str) -> None:
+    def system_prompt(self, value: str | PromptParts) -> None:
         self.model.system_prompt = value
 
     def _common(self, turn: int | None = None) -> dict[str, Any]:

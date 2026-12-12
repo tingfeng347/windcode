@@ -3,6 +3,33 @@ import { describe, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
 
 describe('Composer popovers', () => {
+  it('offers a connection retry action alongside workspace errors', () => {
+    const onRetryConnection = vi.fn()
+    render(
+      <Composer
+        workspaceId="w1"
+        prompt=""
+        onPromptChange={vi.fn()}
+        commands={[]}
+        skills={[]}
+        model="claude"
+        onModelChange={vi.fn()}
+        providers={[]}
+        permission="default"
+        onPermissionChange={vi.fn()}
+        modelReady={true}
+        activeRunId={null}
+        error="无法连接 Windcode 服务（GET /api/v1/bootstrap）"
+        onRetryConnection={onRetryConnection}
+        onSend={vi.fn()}
+        onCancelRun={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '重试连接' }))
+    expect(onRetryConnection).toHaveBeenCalledOnce()
+  })
+
   it('shows slash command suggestions when typing /', () => {
     const onPromptChange = vi.fn()
     render(

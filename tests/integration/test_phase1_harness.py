@@ -20,14 +20,17 @@ from windcode.domain.events import (
     RunCompleted,
     RunRequest,
     SteeringInjected,
+    event_from_dict,
 )
 from windcode.domain.models import (
     ModelCompleted,
     ModelEvent,
     ModelRequest,
+    ModelUsage,
     StopReason,
     TextDelta,
     ToolCallDelta,
+    Usage,
 )
 from windcode.domain.subagents import SubagentRole, SubagentTaskKind
 from windcode.memory import (
@@ -82,7 +85,9 @@ class _PlanAndSteerTransport:
             yield ModelCompleted(StopReason.TOOL_USE)
             return
         yield TextDelta("Steered completion.")
-        yield ModelCompleted(StopReason.STOP)
+        usage = Usage(input_tokens=180, output_tokens=18, cache_read_tokens=90)
+        yield ModelUsage(usage, prompt_tokens=180)
+        yield ModelCompleted(StopReason.STOP, usage)
 
     async def aclose(self) -> None:
         pass
@@ -136,7 +141,7 @@ async def test_mid_turn_steering_injects_user_instruction(tmp_path: Path) -> Non
         handle = client.start_run(RunRequest("inspect files", tmp_path))
         steered = False
         saw_steering = False
-        saw_usage = False
+        context_updates: list[ContextUsageUpdated] = []
         async for event in handle:
             if not steered and event.kind == "tool_started":
                 handle.steer("focus only on a.txt")
@@ -145,12 +150,25 @@ async def test_mid_turn_steering_injects_user_instruction(tmp_path: Path) -> Non
                 saw_steering = True
                 assert event.text == "focus only on a.txt"
             if isinstance(event, ContextUsageUpdated):
-                saw_usage = True
+                context_updates.append(event)
         result = await handle.result()
+        latest = context_updates[-1]
+        records = client.load_session_records(latest.session_id)
+        saved = next(
+            event_from_dict(record.payload)
+            for record in reversed(records)
+            if record.payload.get("kind") == ContextUsageUpdated.kind
+        )
 
     assert result.status == "completed"
     assert saw_steering
-    assert saw_usage
+    assert (latest.prompt_tokens, latest.cached_tokens) == (180, 90)
+    assert any(
+        entry.category == "tool_results" and entry.label == "glob" for entry in latest.entries
+    )
+    assert isinstance(saved, ContextUsageUpdated)
+    assert saved.entries == latest.entries
+    assert saved.prompt_tokens == latest.prompt_tokens
     assert any(
         any(getattr(block, "text", "") == "focus only on a.txt" for block in msg.content)
         for msg in transport.requests[-1].messages

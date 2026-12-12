@@ -19,7 +19,16 @@ from windcode.providers.anthropic import AnthropicTransport, build_anthropic_mes
 
 
 async def fake_stream(_request: ModelRequest) -> AsyncIterator[object]:
-    yield {"type": "message_start", "message": {"usage": {"input_tokens": 12}}}
+    yield {
+        "type": "message_start",
+        "message": {
+            "usage": {
+                "input_tokens": 12,
+                "cache_read_input_tokens": 30,
+                "cache_creation_input_tokens": 5,
+            }
+        },
+    }
     yield {
         "type": "content_block_delta",
         "delta": {"type": "thinking_delta", "thinking": "checking"},
@@ -36,7 +45,7 @@ async def fake_stream(_request: ModelRequest) -> AsyncIterator[object]:
     yield {
         "type": "message_delta",
         "delta": {"stop_reason": "tool_use"},
-        "usage": {"output_tokens": 8},
+        "usage": {"output_tokens": 8, "input_tokens": 13, "cache_read_input_tokens": 31},
     }
 
 
@@ -53,12 +62,15 @@ async def test_normalizes_anthropic_stream() -> None:
     ]
 
     assert isinstance(events[0], ModelUsage)
+    assert events[0].prompt_tokens == 47
     assert ReasoningDelta("checking") in events
     assert TextDelta("hello") in events
     assert ToolCallDelta("call", "read_file", "") in events
     assert ToolCallDelta("", "", '{"path":"README.md"}') in events
     usage_event = events[-2]
     assert isinstance(usage_event, ModelUsage)
+    assert usage_event.prompt_tokens == 49
+    assert usage_event.usage.cache_read_tokens == 31
     assert events[-1] == ModelCompleted(StopReason.TOOL_USE, usage_event.usage)
 
 

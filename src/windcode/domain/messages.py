@@ -64,6 +64,7 @@ class SourcedContextMessage:
     source_id: str
     content: str
     lifecycle: str = "next_model_step"
+    skill_name: str | None = None
 
 
 def message_to_dict(message: Message) -> dict[str, Any]:

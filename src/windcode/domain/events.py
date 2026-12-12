@@ -7,7 +7,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
-from windcode.domain.models import Usage
+from windcode.domain.models import ContextCategory, ContextEntry, Usage
 from windcode.domain.tools import ToolResult
 
 
@@ -174,6 +174,9 @@ class ContextUsageUpdated(AgentEvent):
     cached_tokens: int = 0
     message_count: int = 0
     compaction_stage: str = "none"
+    reserved_output_tokens: int = 0
+    prompt_tokens: int | None = None
+    entries: tuple[ContextEntry, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -416,6 +419,27 @@ def _int_value(value: object, default: int = 0) -> int:
     return default
 
 
+def _context_entries(value: object) -> tuple[ContextEntry, ...]:
+    if not isinstance(value, list):
+        return ()
+    entries: list[ContextEntry] = []
+    for item in cast(list[object], value):
+        raw = _mapping(item)
+        try:
+            category = ContextCategory(raw.get("category"))
+        except ValueError:
+            continue
+        entries.append(
+            ContextEntry(
+                category,
+                str(raw.get("label", "")),
+                _int_value(raw.get("tokens")),
+                _int_value(raw.get("count"), 1),
+            )
+        )
+    return tuple(entries)
+
+
 def _float_value(value: object, default: float = 0.0) -> float:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
@@ -575,6 +599,9 @@ def event_from_dict(value: Mapping[str, object]) -> AgentEventType:
             cached_tokens=_int_value(raw.get("cached_tokens")),
             message_count=_int_value(raw.get("message_count")),
             compaction_stage=str(raw.get("compaction_stage", "none")),
+            reserved_output_tokens=_int_value(raw.get("reserved_output_tokens")),
+            prompt_tokens=_int_value(raw.get("prompt_tokens")) or None,
+            entries=_context_entries(raw.get("entries")),
         )
     if kind == SteeringInjected.kind:
         return SteeringInjected(**common, text=str(raw.get("text", "")))

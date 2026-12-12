@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from rich.text import Text as RichText
@@ -10,29 +11,18 @@ from textual.timer import Timer
 from textual.widgets import Static
 
 from windcode.tui.permission_display import permission_label, permission_style
+from windcode.tui.widgets.welcome_logo import (
+    LOGO_FRAME_COUNT,
+    LOGO_FRAME_INTERVAL,
+    LOGO_HEIGHT,
+    LOGO_WIDTH,
+    WORDMARK,
+    WORDMARK_COLOR,
+    logo_frame,
+)
 
-WIDE_LOGO = r"""                                          
-                           __                     __            
-            __            /\ \                   /\ \           
- __  __  __/\_\    ___    \_\ \    ___    ___    \_\ \     __   
-/\ \/\ \/\ \/\ \ /' _ `\  /'_` \  /'___\ / __`\  /'_` \  /'__`\ 
-\ \ \_/ \_/ \ \ \/\ \/\ \/\ \L\ \/\ \__//\ \L\ \/\ \L\ \/\  __/ 
- \ \___x___/'\ \_\ \_\ \_\ \___,_\ \____\ \____/\ \___,_\ \____\
-  \/__//__/   \/_/\/_/\/_/\/__,_ /\/____/\/___/  \/__,_ /\/____/
-                                                                                                                                                                                          
-""".strip("\n")
-
-COMPACT_LOGO = "[ windcode ]"
-SMALL_LOGO = r"""
-            _             _                  _       
- __      __(_) _ __    __| |  ___  ___    __| |  ___ 
- \ \ /\ / /| || '_ \  / _` | / __|/ _ \  / _` | / _ \
-  \ V  V / | || | | || (_| || (__| (_) || (_| ||  __/
-   \_/\_/  |_||_| |_| \__,_| \___|\___/  \__,_| \___|
-                                                      
-""".strip("\n")
 MCP_SPINNER_FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
-LOGO_PALETTE = ("#59c7d6", "#5fa8e8", "#8b8fe8", "#d9a557", "#63c28d")
+COMPACT_LOGO = RichText(WORDMARK, style=WORDMARK_COLOR, justify="center", no_wrap=True)
 
 
 class WelcomeView(Vertical):
@@ -52,17 +42,44 @@ class WelcomeView(Vertical):
         self._permission = permission
         self._sandbox = sandbox
         self._workspace = workspace
+        self._logo_timer: Timer | None = None
+        self._logo_frame = 0
+        self._compact_logo = True
+        self._logo_focused = True
         self._mcp_spinner_timer: Timer | None = None
         self._mcp_spinner_index = 0
 
     def compose(self) -> ComposeResult:
-        yield Static(self._logo(), id="welcome-logo")
+        yield Static(COMPACT_LOGO, id="welcome-logo")
         yield Static("本地编码 Agent", id="welcome-subtitle")
         yield Static(self._context_content(), id="welcome-context")
         yield Static("", id="welcome-notice")
 
+    def on_mount(self) -> None:
+        if os.getenv("WINDCODE_ANIMATION") != "0" and "NO_COLOR" not in os.environ:
+            self._logo_timer = self.set_interval(
+                LOGO_FRAME_INTERVAL,
+                self._tick_logo,
+                pause=True,
+            )
+            self._sync_logo_timer()
+
+    def on_show(self) -> None:
+        self._update_logo()
+        self._sync_logo_timer()
+
+    def on_hide(self) -> None:
+        if self._logo_timer is not None:
+            self._logo_timer.pause()
+
     def on_unmount(self) -> None:
+        if self._logo_timer is not None:
+            self._logo_timer.stop()
         self.stop_mcp_loading()
+
+    def set_logo_focused(self, focused: bool) -> None:
+        self._logo_focused = focused
+        self._sync_logo_timer()
 
     def set_context(
         self,
@@ -77,7 +94,6 @@ class WelcomeView(Vertical):
         self._sandbox = sandbox
         self._workspace = workspace
         if self.is_mounted:
-            self.query_one("#welcome-logo", Static).update(self._logo())
             self.query_one("#welcome-context", Static).update(self._context_content())
 
     def show_notice(self, text: str, *, error: bool = False) -> None:
@@ -116,17 +132,41 @@ class WelcomeView(Vertical):
 
     def on_resize(self, event: Resize) -> None:
         del event
-        self.query_one("#welcome-logo", Static).update(self._logo())
+        self._update_logo()
 
-    def _logo(self) -> RichText:
-        logo = COMPACT_LOGO if self.size.width and self.size.width < 64 else SMALL_LOGO
-        output = RichText(justify="center")
-        lines = logo.splitlines()
-        for row, line in enumerate(lines):
-            output.append(line, style=f"bold {LOGO_PALETTE[row % len(LOGO_PALETTE)]}")
-            if row < len(lines) - 1:
-                output.append("\n")
-        return output
+    def _sync_logo_timer(self) -> None:
+        if self._logo_timer is not None:
+            if self.display and self._logo_focused:
+                self._logo_timer.resume()
+            else:
+                self._logo_timer.pause()
+
+    def _tick_logo(self) -> None:
+        if self.screen.is_current:
+            self._update_logo(advance=True)
+
+    def _update_logo(self, *, advance: bool = False) -> None:
+        if not self.display:
+            return
+        content_shell = self.screen.query_one("#content-shell", Vertical)
+        input_dock = content_shell.query_one("#input-dock")
+        notice = self.query_one("#welcome-notice", Static)
+        reserved_height = (
+            input_dock.region.height + notice.region.height + notice.styles.margin.height
+        )
+        compact = (
+            self.size.width < LOGO_WIDTH
+            or content_shell.size.height < LOGO_HEIGHT + reserved_height
+        )
+        layout_changed = compact != self._compact_logo
+        if not compact and advance:
+            self._logo_frame = (self._logo_frame + 1) % LOGO_FRAME_COUNT
+        if layout_changed or (advance and not compact):
+            self._compact_logo = compact
+            self.query_one("#welcome-logo", Static).update(
+                COMPACT_LOGO if compact else logo_frame(self._logo_frame),
+                layout=layout_changed,
+            )
 
     def _context_content(self) -> RichText:
         context = RichText(justify="center")

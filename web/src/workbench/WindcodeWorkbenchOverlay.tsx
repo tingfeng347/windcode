@@ -54,6 +54,8 @@ export interface WindcodeWorkbenchOverlayProps {
   onPermissionChange: (mode: PermissionMode) => void
   modelReady: boolean
   wsError: string
+  onRetryConnection: () => void
+  retryingConnection: boolean
   onSend: (mode: 'start' | 'steer' | 'queue') => void
   onCancelRun: () => void
   onCompact: () => void
@@ -266,6 +268,8 @@ export function WindcodeWorkbenchOverlay(props: WindcodeWorkbenchOverlayProps) {
           onPermissionChange={props.onPermissionChange}
           modelReady={props.modelReady}
           wsError={props.wsError}
+          onRetryConnection={props.onRetryConnection}
+          retryingConnection={props.retryingConnection}
           onSend={props.onSend}
           onCancelRun={props.onCancelRun}
           onCompact={props.onCompact}
@@ -308,6 +312,8 @@ export function WindcodeWorkbenchOverlay(props: WindcodeWorkbenchOverlayProps) {
       onPermissionChange={props.onPermissionChange}
       modelReady={props.modelReady}
       wsError={props.wsError}
+      onRetryConnection={props.onRetryConnection}
+      retryingConnection={props.retryingConnection}
       onSend={props.onSend}
       onCancelRun={props.onCancelRun}
       onCompact={props.onCompact}

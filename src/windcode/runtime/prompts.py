@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from windcode.config import DelegationMode, PermissionMode
+from windcode.domain.models import ContextCategory
 from windcode.instructions import InstructionBlock
 from windcode.tools import ToolRegistry
 
@@ -18,6 +19,7 @@ class PromptParts:
 
     static_prefix: str
     dynamic_suffix: str = ""
+    context_sections: tuple[tuple[ContextCategory, str, str], ...] = ()
 
     def joined(self) -> str:
         if not self.dynamic_suffix:
@@ -25,25 +27,28 @@ class PromptParts:
         return f"{self.static_prefix}\n\n{self.dynamic_suffix}"
 
 
+def _build_skill_section(skills: tuple[SkillSearchResult, ...]) -> str:
+    if not skills:
+        return ""
+    skill_lines = "\n".join(
+        f"- ${item.name}: {item.description} [source: {item.source_id}]" for item in skills
+    )
+    return (
+        f"## Agent Skills\n{skill_lines}\n"
+        "需要某个明确匹配的 Skill 时直接调用 load_skill, 不确定时最多调用一次 "
+        "search_skills 后选择准确名称加载。不得尝试加载列表之外、未启用或未信任的 Skill; "
+        "同一 Skill 不得重复加载。用户以 $name 显式选择的 Skill 已由运行时加载, "
+        "无需再次调用 load_skill。"
+    )
+
+
 def _build_extension_sections(
     *,
-    skills: tuple[SkillSearchResult, ...],
     mcp_direct_servers: tuple[str, ...],
     mcp_search_servers: tuple[str, ...],
     mcp_unavailable_servers: tuple[tuple[str, str], ...],
 ) -> list[str]:
     sections: list[str] = []
-    if skills:
-        skill_lines = "\n".join(
-            f"- ${item.name}: {item.description} [source: {item.source_id}]" for item in skills
-        )
-        sections.append(
-            f"## Agent Skills\n{skill_lines}\n"
-            "需要某个明确匹配的 Skill 时直接调用 load_skill, 不确定时最多调用一次 "
-            "search_skills 后选择准确名称加载。不得尝试加载列表之外、未启用或未信任的 Skill; "
-            "同一 Skill 不得重复加载。用户以 $name 显式选择的 Skill 已由运行时加载, "
-            "无需再次调用 load_skill。"
-        )
     if mcp_direct_servers:
         server_lines = "\n".join(f"- {server_id}" for server_id in sorted(mcp_direct_servers))
         sections.append(
@@ -181,26 +186,34 @@ def build_prompt_parts(
     if delegation:
         static_blocks.append(delegation)
 
-    dynamic_blocks: list[str] = [
-        f"权限模式: {permission_mode.value}. 模型不得自行扩大权限或切换模式.",
-        *_build_extension_sections(
-            skills=skills,
+    skill_catalog = _build_skill_section(skills)
+    memory_context = memory_context.strip()
+    dynamic_blocks = [f"权限模式: {permission_mode.value}. 模型不得自行扩大权限或切换模式."]
+    if skill_catalog:
+        dynamic_blocks.append(skill_catalog)
+    dynamic_blocks.extend(
+        _build_extension_sections(
             mcp_direct_servers=mcp_direct_servers,
             mcp_search_servers=mcp_search_servers,
             mcp_unavailable_servers=mcp_unavailable_servers,
-        ),
-    ]
+        )
+    )
     if permission_mode is PermissionMode.PLAN and not is_subagent:
         dynamic_blocks.append(
             "当前处于 plan 模式: 先调研代码与约束, "
             "再调用 submit_plan 提交结构化执行计划等待用户审批。"
         )
-    if memory_context.strip():
-        dynamic_blocks.append(memory_context.strip())
+    if memory_context:
+        dynamic_blocks.append(memory_context)
 
     return PromptParts(
         static_prefix="\n\n".join(static_blocks),
         dynamic_suffix="\n\n".join(dynamic_blocks),
+        context_sections=(
+            (ContextCategory.SYSTEM, "项目指令", instruction_sections),
+            (ContextCategory.SKILLS, "可用技能目录", skill_catalog),
+            (ContextCategory.MEMORY, "召回的记忆", memory_context),
+        ),
     )
 
 

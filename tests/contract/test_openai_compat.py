@@ -38,7 +38,10 @@ async def fake_chunks(_request: ModelRequest) -> AsyncIterator[Mapping[str, obje
     yield {
         "choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": '"a"}'}}]}}]
     }
-    yield {"usage": {"prompt_tokens": 7, "completion_tokens": 4}, "choices": []}
+    yield {
+        "usage": {"prompt_tokens": 7, "completion_tokens": 4, "prompt_cache_hit_tokens": 3},
+        "choices": [],
+    }
     yield {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}
 
 
@@ -62,6 +65,8 @@ async def test_normalizes_chat_completion_chunks() -> None:
     ]
     usage_event = events[-2]
     assert isinstance(usage_event, ModelUsage)
+    assert usage_event.prompt_tokens == 7
+    assert usage_event.usage.cache_read_tokens == 3
     assert events[-1] == ModelCompleted(StopReason.TOOL_USE, usage_event.usage)
 
 

@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Code2, FileText, Layers, Minimize2, Sparkles } from 'lucide-react'
+import { ContextBreakdown } from './ContextBreakdown'
 import { formatTokens } from '@/lib/format'
 import type { ContextUsage, TranscriptItem } from '@/types'
 
@@ -12,9 +13,10 @@ interface ContextTabProps {
 }
 
 const COMPACTION_STAGE_LABELS: Record<string, string> = {
-  none: '未压缩（完整上下文）',
-  micro: 'L2 微压缩（裁剪旧工具输出）',
-  full: 'L3 全量摘要压缩',
+  none: '本次未压缩',
+  micro: '已裁剪旧工具输出',
+  full: '已进行摘要压缩',
+  checkpoint: '已进行摘要压缩',
 }
 
 export function ContextTab({
@@ -26,12 +28,13 @@ export function ContextTab({
 }: ContextTabProps) {
   const used = contextUsage?.used_tokens ?? 0
   const max = contextUsage?.max_tokens ?? 0
-  const cached = contextUsage?.cached_tokens ?? 0
-  const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0
-  const cachePct = used > 0 ? Math.min(100, Math.round((cached / used) * 100)) : 0
-  const uncached = Math.max(0, used - cached)
-  const cachedWidth = max > 0 ? Math.min(100, (cached / max) * 100) : 0
-  const uncachedWidth = max > 0 ? Math.min(100 - cachedWidth, (uncached / max) * 100) : 0
+  const reserve = Math.min(Math.max(0, max - used), contextUsage?.reserved_output_tokens ?? 0)
+  const remaining = Math.max(0, max - used - reserve)
+  const pct = max > 0 ? Math.min(100, used / max * 100) : 0
+  const cache = contextUsage?.cached_tokens ?? 0
+  const promptTokens = contextUsage?.prompt_tokens ?? 0
+  const cachePct = promptTokens > 0 ? Math.min(100, cache / promptTokens * 100) : null
+  const entries = contextUsage?.entries ?? []
 
   const artifactsAndFiles = useMemo(() => {
     const fileSet = new Set<string>()
@@ -56,17 +59,15 @@ export function ContextTab({
 
   return (
     <section className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-      <div className="mx-auto max-w-3xl space-y-5">
-        {/* Token Distribution Card */}
-        <div className="rounded-2xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-layer-1)] p-5">
+      <div className="mx-auto max-w-5xl space-y-4">
+        <div className="context-summary rounded-2xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-layer-1)] p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-[14px] font-medium text-[var(--dsw-alias-label-primary)]">
                 上下文窗口占用
               </h3>
               <p className="mt-0.5 text-[12px] text-[var(--dsw-alias-label-tertiary)]">
-                {stageLabel}
-                {contextUsage ? ` · ${contextUsage.message_count} 条消息` : ''}
+                {contextUsage ? `最近模型请求 · ${contextUsage.message_count} 条消息 · ${stageLabel}` : '等待首次模型请求'}
               </p>
             </div>
             <button
@@ -81,53 +82,76 @@ export function ContextTab({
             </button>
           </div>
 
-          <div className="mt-4">
-            <div className="mb-2 flex items-baseline justify-between text-[12.5px] tabular-nums">
-              <span className="font-medium text-[var(--dsw-alias-label-primary)]">
-                {contextUsage ? `${formatTokens(used)} / ${formatTokens(max)} tokens` : '暂无上下文遥测数据'}
-              </span>
-              <span className="font-mono text-[var(--dsw-alias-label-secondary)]">{pct}%</span>
-            </div>
-            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--dsw-alias-bg-module-platform)]">
-              {cachedWidth > 0 && (
-                <div
-                  style={{ width: `${cachedWidth}%`, background: 'var(--dsw-alias-state-success-primary)' }}
-                  title={`缓存命中: ${formatTokens(cached)}`}
-                />
+          {contextUsage ? (
+            <>
+              <div className="context-metrics mt-4">
+                <div className="min-w-0">
+                  <div className="text-[12px] text-[var(--dsw-alias-label-secondary)]">已用上下文</div>
+                  <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+                    <strong
+                      className="text-[26px] leading-tight font-semibold text-[var(--dsw-alias-label-primary)]"
+                      title={`${used.toLocaleString()} tokens（估算）`}
+                    >
+                      {formatTokens(used)}
+                    </strong>
+                    <span className="text-[12px] text-[var(--dsw-alias-label-secondary)]">
+                      {max > 0 ? `/ ${formatTokens(max)} tokens` : 'tokens'} · 估算
+                    </span>
+                  </div>
+                  {max > 0 && (
+                    <>
+                      <div
+                        className="mt-2 flex h-2 overflow-hidden rounded-full bg-[var(--dsw-alias-bg-module-platform)]"
+                        role="meter"
+                        aria-label="上下文窗口已用"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(pct)}
+                      >
+                        <span className="bg-[var(--dsw-alias-chart-messages)]" style={{ width: `${pct}%` }} />
+                        <span className="context-budget-reserve" style={{ width: `${reserve / max * 100}%` }} />
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-x-2 text-[11px] tabular-nums text-[var(--dsw-alias-label-tertiary)]">
+                        <span>已用 {Math.round(pct)}%</span>
+                        <span>可用 {formatTokens(remaining)}</span>
+                        {reserve > 0 && <span>预留输出 {formatTokens(reserve)}</span>}
+                      </div>
+                    </>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[12px] text-[var(--dsw-alias-label-secondary)]">提示词缓存</div>
+                  {cachePct !== null ? (
+                    <>
+                      <div className="text-[26px] leading-tight font-semibold tabular-nums text-[var(--dsw-alias-state-success-primary)]">
+                        {cachePct.toFixed(2)}%
+                      </div>
+                      <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--dsw-alias-bg-module-platform)]" aria-hidden="true">
+                        <div className="h-full rounded-full bg-[var(--dsw-alias-state-success-primary)]" style={{ width: `${cachePct}%` }} />
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-x-2 text-[11px] tabular-nums text-[var(--dsw-alias-label-tertiary)]">
+                        <span>命中 {formatTokens(cache)}</span>
+                        <span>未命中 {formatTokens(Math.max(0, promptTokens - cache))}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-1 text-[12px] text-[var(--dsw-alias-label-tertiary)]">
+                      {activeRunId ? '等待服务商回报缓存用量' : '暂无服务商缓存数据'}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {entries.length > 0 ? <ContextBreakdown key={contextUsage.session_id} entries={entries} /> : (
+                <p className="mt-4 border-t border-[var(--dsw-alias-border-l1)] pt-3 text-[12px] text-[var(--dsw-alias-label-tertiary)]">
+                  此请求暂无分类明细，发送下一条消息后可查看。
+                </p>
               )}
-              {uncachedWidth > 0 && (
-                <div
-                  style={{ width: `${uncachedWidth}%`, background: 'var(--dsw-alias-chart-messages)' }}
-                  title={`非缓存上下文: ${formatTokens(uncached)}`}
-                />
-              )}
-            </div>
-            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <div className="rounded-xl bg-[var(--dsw-alias-bg-module-platform)] px-3 py-2.5">
-                <div className="text-[11px] text-[var(--dsw-alias-label-tertiary)]">缓存命中率</div>
-                <div className="mt-0.5 text-[15px] font-semibold text-[var(--dsw-alias-state-success-primary)] tabular-nums">
-                  {cachePct}%
-                </div>
-                <div className="text-[11px] text-[var(--dsw-alias-label-tertiary)] tabular-nums">
-                  {formatTokens(cached)} cached
-                </div>
-              </div>
-              <div className="rounded-xl bg-[var(--dsw-alias-bg-module-platform)] px-3 py-2.5">
-                <div className="text-[11px] text-[var(--dsw-alias-label-tertiary)]">新增上下文</div>
-                <div className="mt-0.5 text-[15px] font-semibold text-[var(--dsw-alias-label-primary)] tabular-nums">
-                  {formatTokens(uncached)}
-                </div>
-                <div className="text-[11px] text-[var(--dsw-alias-label-tertiary)]">tokens</div>
-              </div>
-              <div className="rounded-xl bg-[var(--dsw-alias-bg-module-platform)] px-3 py-2.5">
-                <div className="text-[11px] text-[var(--dsw-alias-label-tertiary)]">剩余可用容量</div>
-                <div className="mt-0.5 text-[15px] font-semibold text-[var(--dsw-alias-label-primary)] tabular-nums">
-                  {max > 0 ? formatTokens(Math.max(0, max - used)) : '—'}
-                </div>
-                <div className="text-[11px] text-[var(--dsw-alias-label-tertiary)]">tokens</div>
-              </div>
-            </div>
-          </div>
+            </>
+          ) : (
+            <p className="mt-4 border-t border-[var(--dsw-alias-border-l1)] pt-3 text-[12.5px] text-[var(--dsw-alias-label-tertiary)]">
+              模型请求发出后，这里会显示上下文占用和分类明细。
+            </p>
+          )}
         </div>
 
         {/* Touched files & Artifacts in current session */}

@@ -102,6 +102,27 @@ def _stop_reason(value: object) -> StopReason:
     }.get(raw, StopReason.STOP)
 
 
+def _read_usage(raw: object, previous: Usage) -> ModelUsage:
+    cache_read = get_value(raw, "cache_read_input_tokens")
+    usage = Usage(
+        input_tokens=as_int(get_value(raw, "input_tokens"), previous.input_tokens),
+        output_tokens=as_int(get_value(raw, "output_tokens"), previous.output_tokens),
+        cache_read_tokens=as_int(cache_read, previous.cache_read_tokens),
+        cache_write_tokens=as_int(
+            get_value(raw, "cache_creation_input_tokens"), previous.cache_write_tokens
+        ),
+    )
+    cache_reported = cache_read is not None or previous.cache_read_tokens > 0
+    return ModelUsage(
+        usage,
+        prompt_tokens=(
+            usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens
+            if cache_reported
+            else None
+        ),
+    )
+
+
 class AnthropicTransport(BaseTransport):
     name = "anthropic_messages"
 
@@ -146,14 +167,9 @@ class AnthropicTransport(BaseTransport):
         emitted: list[ModelEvent] = []
         completed = False
         if event_type == "message_start":
-            raw_usage = get_value(get_value(event, "message"), "usage")
-            usage = Usage(
-                input_tokens=as_int(get_value(raw_usage, "input_tokens")),
-                output_tokens=usage.output_tokens,
-                cache_read_tokens=as_int(get_value(raw_usage, "cache_read_input_tokens")),
-                cache_write_tokens=as_int(get_value(raw_usage, "cache_creation_input_tokens")),
-            )
-            emitted.append(ModelUsage(usage))
+            update = _read_usage(get_value(get_value(event, "message"), "usage"), usage)
+            usage = update.usage
+            emitted.append(update)
         elif event_type == "content_block_start":
             block = get_value(event, "content_block")
             if as_string(get_value(block, "type")) == "tool_use":
@@ -186,14 +202,9 @@ class AnthropicTransport(BaseTransport):
                     )
                 )
         elif event_type == "message_delta":
-            raw_usage = get_value(event, "usage")
-            usage = Usage(
-                input_tokens=usage.input_tokens,
-                output_tokens=as_int(get_value(raw_usage, "output_tokens"), usage.output_tokens),
-                cache_read_tokens=usage.cache_read_tokens,
-                cache_write_tokens=usage.cache_write_tokens,
-            )
-            emitted.append(ModelUsage(usage))
+            update = _read_usage(get_value(event, "usage"), usage)
+            usage = update.usage
+            emitted.append(update)
             emitted.append(
                 ModelCompleted(
                     reason=_stop_reason(get_value(get_value(event, "delta"), "stop_reason")),

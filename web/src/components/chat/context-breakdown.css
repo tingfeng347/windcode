@@ -1,0 +1,120 @@
+.context-breakdown [data-category="system"] { --context-category: var(--dsw-static-violet-400); }
+.context-breakdown [data-category="tools"] { --context-category: #4baec2; }
+.context-breakdown [data-category="skills"] { --context-category: #8898a9; }
+.context-breakdown [data-category="memory"] { --context-category: var(--dsw-static-amber-400); }
+.context-breakdown [data-category="tool_results"] { --context-category: #d98652; }
+.context-breakdown [data-category="conversation"] { --context-category: var(--dsw-alias-chart-messages); }
+
+.context-summary {
+  container-type: inline-size;
+}
+
+.context-metrics {
+  display: grid;
+  gap: 1rem;
+}
+
+@container (min-width: 345px) {
+  .context-metrics {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    column-gap: 1.25rem;
+  }
+}
+
+.context-map {
+  position: relative;
+  height: clamp(8rem, 30cqi, 14rem);
+  margin: -2px;
+}
+
+.context-map-cell {
+  position: absolute;
+}
+
+.context-map-tile {
+  position: absolute;
+  inset: 1.5px;
+  container-type: size;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--context-category) 38%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--context-category) 15%, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-label-primary);
+}
+
+.context-map-cell[data-muted="true"] {
+  opacity: 0.25;
+}
+
+.context-map-label {
+  display: none;
+  padding: 0.35rem 0.5rem;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.context-map-tokens {
+  display: none;
+}
+
+@container (min-width: 62px) and (min-height: 22px) {
+  .context-map-label {
+    display: block;
+  }
+}
+
+@container (min-width: 62px) and (min-height: 38px) {
+  .context-map-tokens {
+    display: block;
+  }
+}
+
+.context-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.context-filters button:hover {
+  background-color: var(--dsw-alias-interactive-bg-hover);
+}
+
+.context-filters button[aria-pressed="true"] {
+  border-color: var(--dsw-alias-border-l2);
+  background-color: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+}
+
+.context-swatch {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--context-category);
+}
+
+.context-row-track {
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.context-row-track > span {
+  display: block;
+  height: 3px;
+  border-radius: inherit;
+  background: var(--context-category);
+}
+
+.context-budget-reserve {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--dsw-alias-border-l2) 0 2px,
+    transparent 2px 5px
+  );
+}

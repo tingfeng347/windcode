@@ -63,12 +63,14 @@ export function App() {
 
   const workspaces = useWorkspaceStore(s => s.workspaces)
   const workspace = useWorkspaceStore(s => s.workspace)
+  const workspaceId = workspace?.id
   const bootstrap = useWorkspaceStore(s => s.bootstrap)
   const gitInfo = useWorkspaceStore(s => s.gitInfo)
   const commands = useWorkspaceStore(s => s.commands)
   const selectedModel = useWorkspaceStore(s => s.selectedModel)
   const permissionMode = useWorkspaceStore(s => s.permissionMode)
   const wsError = useWorkspaceStore(s => s.error)
+  const workspaceLoading = useWorkspaceStore(s => s.loading)
 
   const loadInitial = useWorkspaceStore(s => s.loadInitial)
   const loadWorkspace = useWorkspaceStore(s => s.loadWorkspace)
@@ -79,7 +81,6 @@ export function App() {
   const createWorktreeWorkspace = useWorkspaceStore(s => s.createWorktreeWorkspace)
   const setSelectedModel = useWorkspaceStore(s => s.setSelectedModel)
   const setPermissionMode = useWorkspaceStore(s => s.setPermissionMode)
-  const clearWsError = useWorkspaceStore(s => s.clearError)
 
   const sessions = useSessionStore(s => s.sessions)
   const sessionQuery = useSessionStore(s => s.query)
@@ -164,13 +165,13 @@ export function App() {
 
   // Load workspace-scoped sessions & extensions whenever workspace switches
   useEffect(() => {
-    if (!workspace) return
+    if (!workspaceId) return
     resetIdeTabs()
-    ensureWorkspaceTab(workspace.id)
-    void fetchSessions(workspace.id).catch(() => {})
-    void fetchExtensions(workspace.id).catch(() => {})
-    void fetchTraces(workspace.id).catch(() => {})
-  }, [workspace, resetIdeTabs, ensureWorkspaceTab, fetchSessions, fetchExtensions, fetchTraces])
+    ensureWorkspaceTab(workspaceId)
+    void fetchSessions(workspaceId).catch(() => {})
+    void fetchExtensions(workspaceId).catch(() => {})
+    void fetchTraces(workspaceId).catch(() => {})
+  }, [workspaceId, resetIdeTabs, ensureWorkspaceTab, fetchSessions, fetchExtensions, fetchTraces])
 
   // Set macOS desktop top clearance so Workbench titlebar clears traffic lights
   useEffect(() => {
@@ -256,26 +257,27 @@ export function App() {
 
   // Load historical session records when opening an uncached session tab
   useEffect(() => {
-    if (!workspace || !activeSessionId) return
+    if (!workspaceId || !activeSessionId) return
     if (currentSlice?.loaded) return
-    void loadSession(workspace.id, activeSessionId).catch(err => {
+    void loadSession(workspaceId, activeSessionId).catch(err => {
       pushToast(err instanceof Error ? err.message : String(err), 'error')
     })
-  }, [workspace, activeSessionId, currentSlice?.loaded, loadSession, pushToast])
+  }, [workspaceId, activeSessionId, currentSlice?.loaded, loadSession, pushToast])
 
   // Workspace-level WebSocket for sidebar status badges & extension reloads
   const wsSeqRef = useRef(0)
   useEffect(() => {
-    if (!workspace) return
+    if (!workspaceId) return
     wsSeqRef.current = 0
     const sock = createWorkspaceSocket(
-      workspace.id,
+      workspaceId,
       () => wsSeqRef.current,
       {
         onStateChange(st) {
           const isConnected = st === 'connected'
           setConnected(isConnected)
-          if (isConnected) clearWsError()
+          const { error, loading } = useWorkspaceStore.getState()
+          if (isConnected && error && !loading) void loadWorkspace(workspaceId)
         },
         onMessage(raw) {
           const seq = raw.stream_sequence
@@ -287,27 +289,27 @@ export function App() {
             updateRuntimeStatus(sid, String(payload.status ?? 'idle'))
           } else if (type === 'run.finished') {
             if (sid) updateRuntimeStatus(sid, 'idle')
-            void fetchSessions(workspace.id).catch(() => {})
+            void fetchSessions(workspaceId).catch(() => {})
             void refreshGitInfo()
           } else if (type === 'provider.changed' || type === 'extensions.changed') {
-            void loadWorkspace(workspace.id)
+            void loadWorkspace(workspaceId)
           }
         },
       },
     )
     sock.connect()
     return () => sock.close()
-  }, [workspace, updateRuntimeStatus, fetchSessions, refreshGitInfo, loadWorkspace, clearWsError])
+  }, [workspaceId, updateRuntimeStatus, fetchSessions, refreshGitInfo, loadWorkspace])
 
   // Active Session WebSocket with sync_state & heartbeat
   const sessionSocketRef = useRef<ResilientWebSocket | null>(null)
   useEffect(() => {
-    if (!workspace || !activeSessionId) {
+    if (!workspaceId || !activeSessionId) {
       sessionSocketRef.current = null
       return
     }
     const sock = createSessionSocket(
-      workspace.id,
+      workspaceId,
       activeSessionId,
       () => useChatStore.getState().bySession[activeSessionId]?.lastSequence ?? 0,
       {
@@ -332,7 +334,7 @@ export function App() {
       sock.close()
       if (sessionSocketRef.current === sock) sessionSocketRef.current = null
     }
-  }, [workspace, activeSessionId, applyStateSnapshot, applySessionEnvelope, setPermissionMode])
+  }, [workspaceId, activeSessionId, applyStateSnapshot, applySessionEnvelope, setPermissionMode])
 
   const statusBySession = useMemo(() => {
     const map: Record<string, string> = {}
@@ -418,7 +420,6 @@ export function App() {
 
   const handleSend = async (mode: 'start' | 'steer' | 'queue') => {
     if (!workspace || !prompt.trim()) return
-    clearWsError()
     const text = prompt.trim()
     setPrompt('')
     if (text.startsWith('/')) {
@@ -629,6 +630,8 @@ export function App() {
           onPermissionChange={mode => void handlePermissionChange(mode)}
           modelReady={bootstrap?.model_ready ?? false}
           wsError={wsError}
+          onRetryConnection={() => void loadInitial()}
+          retryingConnection={workspaceLoading}
           onSend={mode => void handleSend(mode)}
           onCancelRun={handleCancelRun}
           onCompact={handleCompactRun}
@@ -740,6 +743,8 @@ export function App() {
                     modelReady={bootstrap?.model_ready ?? false}
                     activeRunId={activeRunId}
                     error={wsError}
+                    onRetryConnection={() => void loadInitial()}
+                    retryingConnection={workspaceLoading}
                     contextUsage={contextUsage}
                     turnsCount={turnsCount}
                     stepsCount={stepsCount}

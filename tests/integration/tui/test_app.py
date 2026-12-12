@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from rich.text import Text as RichText
 from textual.content import Content
+from textual.events import AppBlur, AppFocus
 from textual.widgets import Button, Markdown, OptionList, Static, Switch
 
 from windcode import Windcode
@@ -39,6 +40,7 @@ from windcode.tui.widgets import (
     QuestionWidget,
     WelcomeView,
 )
+from windcode.tui.widgets.welcome_logo import LOGO_FRAME_INTERVAL, LOGO_HEIGHT, WORDMARK
 
 
 class EchoTransport:
@@ -401,20 +403,86 @@ async def test_shift_tab_cycles_permission_modes_and_updates_ui(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
-async def test_welcome_logo_is_static_with_multiple_colors(tmp_path: Path) -> None:
+async def test_welcome_input_area_is_centered_with_vertical_spacing(tmp_path: Path) -> None:
     app = WindcodeApp(AppConfig(), workspace=tmp_path, state_root=tmp_path / "state")
-    async with app.run_test(size=(100, 30)) as pilot:
+    async with app.run_test(size=(160, 34)) as pilot:
+        await pilot.pause()
+        dock = app.query_one("#input-dock")
+        area = app.query_one("#input-area").region
+        notice = app.query_one("#welcome-notice").region
+        prompt = app.query_one("#chat-input", ChatInput).region
+        status = app.query_one("#status-bar").region
+
+        assert area.width == dock.size.width * 74 // 100
+        left_gap = area.x - dock.region.x
+        right_gap = dock.region.right - area.right
+        assert abs(left_gap - right_gap) <= 1
+        assert app.query_one("#welcome-logo", Static).region.height == LOGO_HEIGHT
+        assert area.y == 21
+        assert area.y - notice.bottom == 3
+        assert prompt.y - area.y == 1
+        assert area.bottom - status.bottom == 1
+
+
+@pytest.mark.asyncio
+async def test_welcome_logo_animates_without_moving_the_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("WINDCODE_ANIMATION", raising=False)
+    app = WindcodeApp(AppConfig(), workspace=tmp_path, state_root=tmp_path / "state")
+    async with app.run_test(size=(80, 24)) as pilot:
+        logo = app.query_one("#welcome-logo", Static)
+        prompt = app.query_one("#chat-input", ChatInput)
+        await pilot.pause()
+        initial_region = prompt.region
+
+        first = logo.render()
+        assert isinstance(first, Content)
+        assert len(first.plain.splitlines()) == LOGO_HEIGHT
+        assert first.plain.splitlines()[-1].strip() == WORDMARK
+        await pilot.pause(LOGO_FRAME_INTERVAL * 2)
+        second = logo.render()
+        assert isinstance(second, Content)
+        assert first.plain != second.plain
+        assert prompt.region == initial_region
+        assert prompt.has_focus
+        colors = {str(span.style) for span in second.spans}
+        assert len(colors) >= 4
+
+        app.post_message(AppBlur())
+        await pilot.pause()
+        blurred = logo.render()
+        await pilot.pause(LOGO_FRAME_INTERVAL * 2)
+        assert logo.render() == blurred
+        app.post_message(AppFocus())
+        await pilot.pause(LOGO_FRAME_INTERVAL * 2)
+        assert logo.render() != blurred
+
+        await pilot.resize_terminal(40, 24)
+        compact = logo.render()
+        assert isinstance(compact, Content)
+        assert compact.plain == WORDMARK
+        assert prompt.region.bottom <= app.query_one("#status-bar").region.y
+
+        await pilot.resize_terminal(80, 24)
+        full = logo.render()
+        assert isinstance(full, Content)
+        assert len(full.plain.splitlines()) == LOGO_HEIGHT
+
+
+@pytest.mark.asyncio
+async def test_welcome_logo_can_be_static(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WINDCODE_ANIMATION", "0")
+    app = WindcodeApp(AppConfig(), workspace=tmp_path, state_root=tmp_path / "state")
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
         logo = app.query_one("#welcome-logo", Static)
         first = logo.render()
         assert isinstance(first, Content)
-        first_styles = tuple(str(span.style) for span in first.spans)
-        await pilot.pause(0.15)
-        second = logo.render()
-        assert isinstance(second, Content)
-
-        assert first_styles == tuple(str(span.style) for span in second.spans)
-        colors = {str(span.style) for span in second.spans}
-        assert len(colors) >= 4
+        assert len(first.plain.splitlines()) == LOGO_HEIGHT
+        await pilot.pause(LOGO_FRAME_INTERVAL * 2)
+        assert logo.render() == first
 
 
 @pytest.mark.asyncio

@@ -4,13 +4,15 @@ import math
 from dataclasses import dataclass
 
 from windcode.domain.messages import (
+    ContentBlock,
     Message,
     ReasoningBlock,
+    Role,
     TextBlock,
     ToolCallBlock,
     ToolResultBlock,
 )
-from windcode.domain.models import ModelRequest, Usage
+from windcode.domain.models import ContextCategory, ContextEntry, ModelRequest, Usage
 
 
 def estimate_text_tokens(text: str) -> int:
@@ -19,20 +21,75 @@ def estimate_text_tokens(text: str) -> int:
     return max(1, math.ceil(len(text.encode("utf-8")) / 4))
 
 
+def _estimate_block_tokens(block: ContentBlock) -> int:
+    if isinstance(block, TextBlock):
+        return estimate_text_tokens(block.text)
+    if isinstance(block, ReasoningBlock):
+        return estimate_text_tokens(block.summary)
+    if isinstance(block, ToolCallBlock):
+        return estimate_text_tokens(block.name) + estimate_text_tokens(str(block.arguments))
+    if isinstance(block, ToolResultBlock):
+        return estimate_text_tokens(block.content)
+    return 256
+
+
 def estimate_message_tokens(message: Message) -> int:
-    tokens = 4
-    for block in message.content:
-        if isinstance(block, TextBlock):
-            tokens += estimate_text_tokens(block.text)
-        elif isinstance(block, ReasoningBlock):
-            tokens += estimate_text_tokens(block.summary)
-        elif isinstance(block, ToolCallBlock):
-            tokens += estimate_text_tokens(block.name) + estimate_text_tokens(str(block.arguments))
-        elif isinstance(block, ToolResultBlock):
-            tokens += estimate_text_tokens(block.content)
-        else:
-            tokens += 256
-    return tokens
+    return 4 + sum(_estimate_block_tokens(block) for block in message.content)
+
+
+def _request_entries(
+    request: ModelRequest, prompt_sections: tuple[tuple[ContextCategory, str, str], ...]
+) -> tuple[ContextEntry, ...]:
+    entries: dict[tuple[ContextCategory, str], ContextEntry] = {}
+
+    def add(category: ContextCategory, label: str, tokens: int) -> None:
+        if tokens <= 0:
+            return
+        key = (category, label)
+        previous = entries.get(key)
+        entries[key] = ContextEntry(
+            category,
+            label,
+            (previous.tokens if previous else 0) + tokens,
+            (previous.count if previous else 0) + 1,
+        )
+
+    system_tokens = estimate_text_tokens(request.system_prompt)
+    for category, label, text in prompt_sections:
+        tokens = min(system_tokens, estimate_text_tokens(text))
+        add(category, label, tokens)
+        system_tokens -= tokens
+    add(ContextCategory.SYSTEM, "系统提示词", system_tokens)
+    for tool in request.tools:
+        add(ContextCategory.TOOLS, tool.name, estimate_text_tokens(str(tool.parameters)) + 8)
+
+    user_index = 0
+    for message in request.messages:
+        if message.role is Role.SYSTEM:
+            skill_name = message.provider_metadata.get("skill_name")
+            tokens = estimate_message_tokens(message)
+            if isinstance(skill_name, str) and skill_name:
+                add(ContextCategory.SKILLS, f"${skill_name}", tokens)
+            else:
+                is_extension = "extension_source" in message.provider_metadata
+                label = "扩展提示" if is_extension else "会话系统消息"
+                add(ContextCategory.SYSTEM, label, tokens)
+            continue
+        if message.role is Role.USER:
+            user_index += 1
+        dialogue_tokens = 4
+        for index, block in enumerate(message.content):
+            tokens = _estimate_block_tokens(block)
+            if isinstance(block, ToolResultBlock):
+                if message.role is Role.TOOL and index == 0:
+                    tokens += dialogue_tokens
+                    dialogue_tokens = 0
+                add(ContextCategory.TOOL_RESULTS, block.name or "工具结果", tokens)
+            else:
+                dialogue_tokens += tokens
+        label = f"对话片段 {user_index}" if user_index else "开场消息"
+        add(ContextCategory.CONVERSATION, label, dialogue_tokens)
+    return tuple(entries.values())
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +102,7 @@ class ContextBudget:
     window_tokens: int = 0
     soft_compaction_at: int = 0
     should_micro_compact: bool = False
+    entries: tuple[ContextEntry, ...] = ()
 
 
 class TokenEstimator:
@@ -78,14 +136,14 @@ class TokenEstimator:
         *,
         actual_usage: Usage | None = None,
         incremental_text: str = "",
+        prompt_sections: tuple[tuple[ContextCategory, str, str], ...] = (),
     ) -> ContextBudget:
-        estimated = (
-            actual_usage.input_tokens
-            if actual_usage is not None and actual_usage.input_tokens > 0
-            else estimate_text_tokens(request.system_prompt)
-            + sum(estimate_message_tokens(message) for message in request.messages)
-            + sum(estimate_text_tokens(str(tool.parameters)) + 8 for tool in request.tools)
-        )
+        entries: tuple[ContextEntry, ...] = ()
+        if actual_usage is not None and actual_usage.input_tokens > 0:
+            estimated = actual_usage.input_tokens
+        else:
+            entries = _request_entries(request, prompt_sections)
+            estimated = sum(entry.tokens for entry in entries)
         estimated += estimate_text_tokens(incremental_text)
         compaction_at = min(
             int(self.window_tokens * self.compaction_threshold),
@@ -105,4 +163,5 @@ class TokenEstimator:
             window_tokens=self.window_tokens,
             soft_compaction_at=soft_compaction_at,
             should_micro_compact=estimated >= soft_compaction_at,
+            entries=entries,
         )
