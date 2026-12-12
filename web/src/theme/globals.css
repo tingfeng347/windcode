@@ -849,6 +849,11 @@ pre,
 .wc-prose a:hover {
   text-decoration: underline;
 }
+.wc-prose img {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
 .wc-file-chip {
   display: inline-flex;
   align-items: center;

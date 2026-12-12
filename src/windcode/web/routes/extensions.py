@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from windcode.web.mcp_catalog import search_mcp_catalog
 from windcode.web.routes.schemas import (
     CapabilityStateRequest,
     CapabilityTrustRequest,
@@ -15,10 +17,12 @@ from windcode.web.routes.schemas import (
     McpRequest,
     PluginInstallRequest,
     ProviderRequest,
+    SkillInstallRequest,
     SkillRootRequest,
     get_runtime_manager,
 )
 from windcode.web.runtime import json_value
+from windcode.web.skill_catalog import install_skill_from_repo, search_skill_catalog
 
 
 def create_extensions_router() -> APIRouter:
@@ -302,5 +306,76 @@ def create_extensions_router() -> APIRouter:
         except Exception as exc:
             raise HTTPException(502, str(exc)) from exc
         return {"state": state}
+
+    @router.get("/api/v1/mcp/catalog")
+    async def mcp_catalog(
+        q: Annotated[str, Query()] = "",
+        source: Annotated[Literal["all", "curated", "registry"], Query()] = "all",
+        limit: Annotated[int, Query(ge=1, le=50)] = 24,
+    ) -> dict[str, object]:
+        return await search_mcp_catalog(
+            q,
+            source=source,
+            limit=limit,
+        )
+
+    @router.get("/api/v1/skills/catalog")
+    async def skill_catalog(
+        q: Annotated[str, Query()] = "",
+        source: Annotated[Literal["all", "curated", "registry"], Query()] = "all",
+        limit: Annotated[int, Query(ge=1, le=50)] = 24,
+    ) -> dict[str, object]:
+        return await search_skill_catalog(
+            q,
+            source=source,
+            limit=limit,
+        )
+
+    @router.post("/api/v1/workspaces/{workspace_id}/skills/install")
+    async def install_skill(
+        workspace_id: str,
+        body: SkillInstallRequest,
+        request: Request,
+    ) -> dict[str, object]:
+        runtime = await get_runtime_manager(request).get(workspace_id)
+        target_root = (
+            runtime.entry.path / ".windcode" / "skills"
+            if body.scope == "project"
+            else runtime.user_skill_root
+        )
+        try:
+            metadata, installed_path = await install_skill_from_repo(
+                repo=body.repo,
+                skill_id=body.skill_id,
+                target_root=target_root,
+                skill_path=body.skill_path,
+                branch=body.branch,
+                fallback_description=body.description or "",
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(502, str(exc)) from exc
+
+        await runtime.require_client().reload_extensions()
+        await runtime.events.publish(
+            {
+                "type": "extensions.changed",
+                "workspace_id": workspace_id,
+                "session_id": None,
+                "run_id": None,
+                "payload": {
+                    "action": "skill-installed",
+                    "name": metadata.name,
+                    "scope": body.scope,
+                },
+            }
+        )
+        return {
+            "ok": True,
+            "name": metadata.name,
+            "scope": body.scope,
+            "path": str(installed_path),
+        }
 
     return router

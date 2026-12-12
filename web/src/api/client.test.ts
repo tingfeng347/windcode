@@ -33,4 +33,17 @@ describe('api client retry behavior', () => {
     )
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
+
+  it('extracts FastAPI JSON error detail messages cleanly', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: 'API route not found' }), {
+        status: 404,
+        statusText: 'Not Found',
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(api('/api/v1/mcp/catalog')).rejects.toThrow('API route not found')
+  })
 })

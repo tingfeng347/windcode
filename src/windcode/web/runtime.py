@@ -236,6 +236,10 @@ class WorkspaceRuntime:
         self._tasks: set[asyncio.Task[None]] = set()
         self._state_root = state_root
 
+    @property
+    def user_skill_root(self) -> Path:
+        return (self._state_root or default_user_storage_root()) / "skills"
+
     def session_hub(self, session_id: str) -> EventHub:
         hub = self._session_hubs.get(session_id)
         if hub is None:

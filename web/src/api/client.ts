@@ -68,6 +68,20 @@ function isIdempotentMethod(method: string | undefined): boolean {
   return normalized === 'GET' || normalized === 'HEAD'
 }
 
+function extractErrorMessage(text: string): string {
+  const trimmed = text.trim()
+  if (!trimmed) return ''
+  try {
+    const parsed = JSON.parse(trimmed) as { detail?: unknown }
+    if (typeof parsed?.detail === 'string' && parsed.detail) {
+      return parsed.detail
+    }
+  } catch {
+    // Plain text response body
+  }
+  return trimmed
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getAuthToken()
   const headers = new Headers(init?.headers)
@@ -97,7 +111,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const text = await response.text()
-    throw new Error(text || response.statusText)
+    throw new Error(extractErrorMessage(text) || response.statusText)
   }
   return (await response.json()) as T
 }
