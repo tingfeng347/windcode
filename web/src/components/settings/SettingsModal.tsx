@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Brain,
   Code2,
@@ -7,7 +7,6 @@ import {
   Globe,
   KeyRound,
   Palette,
-  Plus,
   Puzzle,
   RefreshCw,
   Sparkles,
@@ -20,7 +19,6 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { useUIStore, type LayoutMode, type SettingsSection } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import type { ThemePreference } from '@/theme/themes'
-import type { ProviderProtocol } from '@/types'
 import {
   SettingsButton,
   SettingsGroup,
@@ -31,59 +29,20 @@ import {
 } from './SettingsPrimitives'
 import { settingsHost } from '@/workbench/settings/settingsHost'
 import { WorkbenchSettingsSection } from './WorkbenchSettingsSection'
+import { ProvidersSettingsSection } from './ProvidersSettingsSection'
+import { ExtensionsSettingsSection } from './ExtensionsSettingsSection'
+import './dsh-settings-cards.css'
 
 interface SettingsModalProps {
   workspaceId: string | null
   onRefreshBootstrap: () => Promise<void>
 }
 
-const PROVIDER_PRESETS: Array<{
-  label: string
-  alias: string
-  protocol: ProviderProtocol
-  model: string
-  base_url: string
-  api_key_env: string
-}> = [
-  {
-    label: 'Anthropic Claude',
-    alias: 'claude',
-    protocol: 'anthropic',
-    model: 'claude-sonnet-4-20250514',
-    base_url: 'https://api.anthropic.com',
-    api_key_env: 'ANTHROPIC_API_KEY',
-  },
-  {
-    label: 'OpenAI Responses',
-    alias: 'openai',
-    protocol: 'openai_responses',
-    model: 'gpt-5',
-    base_url: 'https://api.openai.com/v1',
-    api_key_env: 'OPENAI_API_KEY',
-  },
-  {
-    label: 'DeepSeek',
-    alias: 'deepseek',
-    protocol: 'openai_compatible',
-    model: 'deepseek-chat',
-    base_url: 'https://api.deepseek.com/v1',
-    api_key_env: 'DEEPSEEK_API_KEY',
-  },
-  {
-    label: 'Ollama 本地',
-    alias: 'ollama',
-    protocol: 'openai_compatible',
-    model: 'qwen2.5-coder:32b',
-    base_url: 'http://127.0.0.1:11434/v1',
-    api_key_env: 'OLLAMA_API_KEY',
-  },
-]
-
 const NAV_ITEMS: Array<{ id: SettingsSection; label: string; Icon: typeof Palette }> = [
   { id: 'general', label: '通用与外观', Icon: Palette },
   { id: 'providers', label: '模型与 Provider', Icon: Cpu },
   { id: 'workbench', label: '工作台', Icon: Code2 },
-  { id: 'extensions', label: 'MCP 与插件', Icon: Puzzle },
+  { id: 'extensions', label: 'MCP、Skill 与插件', Icon: Puzzle },
   { id: 'memory', label: '长期记忆', Icon: Brain },
   { id: 'remote', label: '远程与局域网', Icon: Globe },
 ]
@@ -151,21 +110,6 @@ export function SettingsModal({ workspaceId, onRefreshBootstrap }: SettingsModal
   const deleteMemory = useSettingsStore(s => s.deleteMemory)
   const consolidateMemories = useSettingsStore(s => s.consolidateMemories)
 
-  // Provider form
-  const [alias, setAlias] = useState('claude')
-  const [protocol, setProtocol] = useState<ProviderProtocol>('anthropic')
-  const [modelName, setModelName] = useState('claude-sonnet-4-20250514')
-  const [baseUrl, setBaseUrl] = useState('')
-  const [apiKeyEnv, setApiKeyEnv] = useState('ANTHROPIC_API_KEY')
-  const [secret, setSecret] = useState('')
-
-  // MCP form
-  const [mcpId, setMcpId] = useState('')
-  const [mcpTransport, setMcpTransport] = useState<'stdio' | 'streamable_http'>('stdio')
-  const [mcpCommand, setMcpCommand] = useState('')
-  const [mcpArgs, setMcpArgs] = useState('')
-  const [mcpUrl, setMcpUrl] = useState('')
-
   // Remote pairing state
   const [pairCode, setPairCode] = useState<{ code: string; connect_url: string } | null>(null)
   const [pairQr, setPairQr] = useState('')
@@ -205,95 +149,6 @@ export function SettingsModal({ workspaceId, onRefreshBootstrap }: SettingsModal
   }, [pairCode])
 
   if (!open) return null
-
-  const handleSaveProvider = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!workspaceId) return
-    try {
-      await api(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/providers/${encodeURIComponent(alias.trim())}`,
-        jsonBody('PUT', {
-          alias: alias.trim(),
-          protocol,
-          model: modelName.trim(),
-          base_url: baseUrl.trim() || null,
-          api_key_env: apiKeyEnv.trim() || null,
-          secret: secret.trim() || null,
-        }),
-      )
-      setSecret('')
-      await fetchProviders(workspaceId)
-      await onRefreshBootstrap()
-      pushToast(`已保存 Provider ${alias}`, 'success')
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), 'error')
-    }
-  }
-
-  const handleProbeProvider = async () => {
-    if (!workspaceId) return
-    try {
-      const res = await api<{
-        model_ids?: string[]
-        status?: string
-        message?: string
-        health?: { status?: string; diagnostic?: string | null }
-      }>(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/providers/probe`,
-        jsonBody('POST', {
-          alias: alias.trim(),
-          protocol,
-          model: modelName.trim(),
-          base_url: baseUrl.trim() || null,
-          api_key_env: apiKeyEnv.trim() || null,
-          secret: secret.trim() || null,
-        }),
-      )
-      const status = res.health?.status ?? res.status ?? 'unknown'
-      const diagnostic = res.health?.diagnostic ?? res.message
-      const modelCount = res.model_ids?.length
-      const summary = diagnostic
-        ? diagnostic
-        : modelCount !== undefined
-          ? `检测到 ${modelCount} 个模型`
-          : '连通性检查完成'
-      pushToast(`${status}: ${summary}`, status === 'ready' ? 'success' : 'error')
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), 'error')
-    }
-  }
-
-  const handleSaveMcp = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!workspaceId || !mcpId.trim()) return
-    try {
-      const payload =
-        mcpTransport === 'stdio'
-          ? {
-              transport: 'stdio',
-              enable: true,
-              command: mcpCommand.trim(),
-              args: mcpArgs.trim() ? mcpArgs.trim().split(/\s+/) : [],
-            }
-          : {
-              transport: 'streamable_http',
-              enable: true,
-              url: mcpUrl.trim(),
-            }
-      await api(
-        `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/mcp/${encodeURIComponent(mcpId.trim())}`,
-        jsonBody('PUT', payload),
-      )
-      setMcpId('')
-      setMcpCommand('')
-      setMcpArgs('')
-      setMcpUrl('')
-      await fetchMcp(workspaceId)
-      pushToast('已保存 MCP 服务器', 'success')
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : String(err), 'error')
-    }
-  }
 
   const activeTitle = NAV_ITEMS.find(n => n.id === section)?.label ?? '设置'
 
@@ -414,189 +269,16 @@ export function SettingsModal({ workspaceId, onRefreshBootstrap }: SettingsModal
             )}
 
             {section === 'providers' && (
-              <div className="dvw-set-page space-y-4 pt-3">
-                <div className="flex flex-wrap gap-1.5">
-                  {PROVIDER_PRESETS.map(preset => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() => {
-                        setAlias(preset.alias)
-                        setProtocol(preset.protocol)
-                        setModelName(preset.model)
-                        setBaseUrl(preset.base_url)
-                        setApiKeyEnv(preset.api_key_env)
-                      }}
-                      className="rounded-lg border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-module-platform)] px-2.5 py-1 text-[12px] font-medium text-[var(--dsw-alias-label-primary)] hover:bg-[var(--dsw-alias-interactive-bg-hover)]"
-                    >
-                      + {preset.label}
-                    </button>
-                  ))}
-                </div>
-
-                {bootstrap && bootstrap.fallback_chain.length > 0 && (
-                  <div className="rounded-xl bg-[var(--dsw-alias-bg-module-platform)] px-3.5 py-2.5 text-[12px] text-[var(--dsw-alias-label-secondary)]">
-                    Fallback 故障转移链：{bootstrap.fallback_chain.join(' → ')}
-                  </div>
-                )}
-
-                {providers.length > 0 && (
-                  <SettingsGroup title="已配置 Provider">
-                    {providers.map(p => {
-                      const status = p.status ?? p.health?.status ?? 'disconnected'
-                      const diagnostic = p.diagnostic ?? p.health?.diagnostic
-                      return (
-                        <div key={p.alias} className="dvw-set-row">
-                          <div className="dvw-set-text">
-                            <div className="flex items-center gap-2">
-                              <span className="dvw-set-title">{p.alias}</span>
-                              {p.is_default && (
-                                <span className="dvw-set-chip" data-installed="true">
-                                  默认
-                                </span>
-                              )}
-                              <span
-                                className="dvw-set-chip"
-                                data-installed={status === 'ready'}
-                                data-action={status !== 'ready'}
-                              >
-                                {status}
-                              </span>
-                            </div>
-                            <span className="dvw-set-desc font-mono">
-                              {p.provider.protocol} · {p.provider.model}
-                            </span>
-                            {diagnostic && (
-                              <span className="dvw-set-desc dvw-set-error">{diagnostic}</span>
-                            )}
-                          </div>
-                          <div className="dvw-set-control">
-                            {!p.is_default && workspaceId && (
-                              <SettingsButton
-                                onClick={() =>
-                                  void api(
-                                    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/providers/${encodeURIComponent(p.alias)}/default`,
-                                    jsonBody('POST'),
-                                  ).then(async () => {
-                                    await fetchProviders(workspaceId)
-                                    await onRefreshBootstrap()
-                                  })
-                                }
-                              >
-                                设为默认
-                              </SettingsButton>
-                            )}
-                            {workspaceId && (
-                              <button
-                                type="button"
-                                aria-label={`删除 Provider ${p.alias}`}
-                                onClick={() =>
-                                  void api(
-                                    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/providers/${encodeURIComponent(p.alias)}`,
-                                    jsonBody('DELETE'),
-                                  ).then(async () => {
-                                    await fetchProviders(workspaceId)
-                                    await onRefreshBootstrap()
-                                  })
-                                }
-                                className="grid h-9 w-9 place-items-center rounded-xl text-[var(--dsw-alias-label-tertiary)] hover:bg-[var(--dsw-alias-interactive-bg-hover-danger)] hover:text-[var(--dsw-alias-state-error-primary)]"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </SettingsGroup>
-                )}
-
-                <form
-                  onSubmit={e => void handleSaveProvider(e)}
-                  className="grid grid-cols-2 gap-3 rounded-2xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-layer-1)] p-4 text-[13px]"
-                >
-                  <div>
-                    <label className="mb-1 block text-[12px] text-[var(--dsw-alias-label-secondary)]">
-                      别名
-                    </label>
-                    <input
-                      value={alias}
-                      onChange={e => setAlias(e.target.value)}
-                      required
-                      className="w-full rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 font-mono text-[13px] text-[var(--dsw-alias-label-primary)] outline-none focus:border-[var(--dsw-alias-link)]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[12px] text-[var(--dsw-alias-label-secondary)]">
-                      协议
-                    </label>
-                    <select
-                      value={protocol}
-                      onChange={e => setProtocol(e.target.value as ProviderProtocol)}
-                      className="w-full rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 text-[13px] text-[var(--dsw-alias-label-primary)] outline-none focus:border-[var(--dsw-alias-link)]"
-                    >
-                      <option value="anthropic">Anthropic Messages</option>
-                      <option value="openai_compatible">OpenAI Chat Completions</option>
-                      <option value="openai_responses">OpenAI Responses</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[12px] text-[var(--dsw-alias-label-secondary)]">
-                      模型 ID
-                    </label>
-                    <input
-                      value={modelName}
-                      onChange={e => setModelName(e.target.value)}
-                      required
-                      className="w-full rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 font-mono text-[13px] text-[var(--dsw-alias-label-primary)] outline-none focus:border-[var(--dsw-alias-link)]"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[12px] text-[var(--dsw-alias-label-secondary)]">
-                      环境变量
-                    </label>
-                    <input
-                      value={apiKeyEnv}
-                      onChange={e => setApiKeyEnv(e.target.value)}
-                      className="w-full rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 font-mono text-[13px] text-[var(--dsw-alias-label-primary)] outline-none focus:border-[var(--dsw-alias-link)]"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="mb-1 block text-[12px] text-[var(--dsw-alias-label-secondary)]">
-                      Base URL（可选）
-                    </label>
-                    <input
-                      value={baseUrl}
-                      onChange={e => setBaseUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="w-full rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 font-mono text-[13px] text-[var(--dsw-alias-label-primary)] outline-none focus:border-[var(--dsw-alias-link)]"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="mb-1 block text-[12px] text-[var(--dsw-alias-label-secondary)]">
-                      API Key（安全保存在本机凭据存储）
-                    </label>
-                    <input
-                      type="password"
-                      value={secret}
-                      onChange={e => setSecret(e.target.value)}
-                      placeholder="sk-..."
-                      className="w-full rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 font-mono text-[13px] text-[var(--dsw-alias-label-primary)] outline-none focus:border-[var(--dsw-alias-link)]"
-                    />
-                  </div>
-                  <div className="col-span-2 flex justify-end gap-2 pt-1">
-                    <SettingsButton onClick={() => void handleProbeProvider()}>
-                      测试连通性
-                    </SettingsButton>
-                    <button
-                      type="submit"
-                      className="h-9 rounded-xl bg-[var(--dsw-alias-button-primary-fill)] px-4 text-[13px] font-medium text-[var(--dsw-alias-label-primary-foreground)] hover:bg-[var(--dsw-alias-button-primary-hover)]"
-                    >
-                      保存 Provider
-                    </button>
-                  </div>
-                </form>
-              </div>
+              <ProvidersSettingsSection
+                workspaceId={workspaceId}
+                providers={providers}
+                fallbackChain={bootstrap?.fallback_chain ?? []}
+                pushToast={pushToast}
+                onRefresh={async () => {
+                  if (workspaceId) await fetchProviders(workspaceId)
+                  await onRefreshBootstrap()
+                }}
+              />
             )}
 
             {section === 'workbench' && (
@@ -606,143 +288,19 @@ export function SettingsModal({ workspaceId, onRefreshBootstrap }: SettingsModal
             )}
 
             {section === 'extensions' && workspaceId && (
-              <div className="dvw-set-page space-y-5">
-                <SettingsGroup title="MCP 服务器">
-                  {Object.entries(mcpServers).map(([id, cfg]) => (
-                    <div key={id} className="dvw-set-row">
-                      <div className="dvw-set-text">
-                        <div className="flex items-center gap-2">
-                          <span className="dvw-set-title font-mono">{id}</span>
-                          <span className="dvw-set-chip">{mcpStates[id] ?? 'configured'}</span>
-                        </div>
-                        <span className="dvw-set-desc font-mono">
-                          {String(cfg.transport ?? 'stdio')} · {String(cfg.command ?? cfg.url ?? '')}
-                        </span>
-                      </div>
-                      <div className="dvw-set-control">
-                        <SettingsButton
-                          onClick={() =>
-                            void probeMcp(workspaceId, id).then(st =>
-                              pushToast(`MCP ${id}: ${st}`, 'info'),
-                            )
-                          }
-                        >
-                          探测
-                        </SettingsButton>
-                        <button
-                          type="button"
-                          aria-label={`删除 MCP ${id}`}
-                          onClick={() => void deleteMcp(workspaceId, id)}
-                          className="grid h-9 w-9 place-items-center rounded-xl text-[var(--dsw-alias-label-tertiary)] hover:bg-[var(--dsw-alias-interactive-bg-hover-danger)] hover:text-[var(--dsw-alias-state-error-primary)]"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {Object.keys(mcpServers).length === 0 && (
-                    <p className="dvw-set-footnote">尚未配置 MCP 服务器</p>
-                  )}
-                </SettingsGroup>
-
-                <form
-                  onSubmit={e => void handleSaveMcp(e)}
-                  className="space-y-3 rounded-2xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-layer-1)] p-4 text-[13px]"
-                >
-                  <div className="font-medium text-[var(--dsw-alias-label-primary)]">
-                    新增 / 更新 MCP 服务器
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <input
-                      value={mcpId}
-                      onChange={e => setMcpId(e.target.value)}
-                      placeholder="服务器 ID (如 context7)"
-                      required
-                      className="rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 font-mono"
-                    />
-                    <select
-                      value={mcpTransport}
-                      onChange={e =>
-                        setMcpTransport(e.target.value as 'stdio' | 'streamable_http')
-                      }
-                      className="rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5"
-                    >
-                      <option value="stdio">STDIO</option>
-                      <option value="streamable_http">Streamable HTTP</option>
-                    </select>
-                  </div>
-                  {mcpTransport === 'stdio' ? (
-                    <div className="grid grid-cols-2 gap-3">
-                      <input
-                        value={mcpCommand}
-                        onChange={e => setMcpCommand(e.target.value)}
-                        placeholder="命令 (如 npx)"
-                        required
-                        className="rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 font-mono"
-                      />
-                      <input
-                        value={mcpArgs}
-                        onChange={e => setMcpArgs(e.target.value)}
-                        placeholder="参数 (空格分隔)"
-                        className="rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 font-mono"
-                      />
-                    </div>
-                  ) : (
-                    <input
-                      value={mcpUrl}
-                      onChange={e => setMcpUrl(e.target.value)}
-                      placeholder="https://mcp.example.com/mcp"
-                      required
-                      className="w-full rounded-xl border border-[var(--dsw-alias-border-l2)] bg-[var(--dsw-alias-bg-base)] px-3 py-1.5 font-mono"
-                    />
-                  )}
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      className="inline-flex h-9 items-center gap-1 rounded-xl bg-[var(--dsw-alias-button-primary-fill)] px-4 text-[13px] font-medium text-[var(--dsw-alias-label-primary-foreground)]"
-                    >
-                      <Plus size={13} />
-                      <span>保存 MCP</span>
-                    </button>
-                  </div>
-                </form>
-
-                <SettingsGroup title="Skills 与插件">
-                  {extensions.map(ext => {
-                    const extScope = ext.source?.scope ?? ext.scope ?? ''
-                    const extDetail = ext.description || ext.source?.path || ''
-                    return (
-                      <div key={ext.capability_id} className="dvw-set-row">
-                        <div className="dvw-set-text">
-                          <div className="flex items-center gap-2">
-                            <span className="dvw-set-title">{ext.public_name}</span>
-                            <span className="dvw-set-chip">{ext.kind}</span>
-                            {extScope && <span className="dvw-set-chip">{extScope}</span>}
-                          </div>
-                          {extDetail && <span className="dvw-set-desc">{extDetail}</span>}
-                        </div>
-                        <div className="dvw-set-control">
-                          {!ext.trusted && (
-                            <SettingsButton
-                              onClick={() => void trustExtension(workspaceId, ext.capability_id, true)}
-                            >
-                              信任
-                            </SettingsButton>
-                          )}
-                          <SettingsSwitch
-                            label={`启用 ${ext.public_name}`}
-                            checked={ext.enabled}
-                            onChange={val => void toggleExtension(workspaceId, ext.capability_id, val)}
-                          />
-                        </div>
-                      </div>
-                    )
-                  })}
-                  {extensions.length === 0 && (
-                    <p className="dvw-set-footnote">未发现已安装的 Skills 或插件</p>
-                  )}
-                </SettingsGroup>
-              </div>
+              <ExtensionsSettingsSection
+                workspaceId={workspaceId}
+                mcpServers={mcpServers}
+                mcpStates={mcpStates}
+                extensions={extensions}
+                onFetchMcp={fetchMcp}
+                onFetchExtensions={fetchExtensions}
+                onProbeMcp={probeMcp}
+                onDeleteMcp={deleteMcp}
+                onToggleExtension={toggleExtension}
+                onTrustExtension={trustExtension}
+                pushToast={pushToast}
+              />
             )}
 
             {section === 'memory' && workspaceId && (
